@@ -11,7 +11,7 @@ import {
   type ChannelTextMessage,
 } from '../../../shared/types/channels'
 import { ChannelStore } from './store'
-import { Channels, SELF_ID, type MachineLite } from './service'
+import { Channels, SELF_ID, type ChannelsDeps, type MachineLite } from './service'
 
 /** 等派活的异步步骤（新建会话、写盘、发送）都走完 */
 const settle = async () => {
@@ -72,7 +72,7 @@ let now: number
 let emitted: { channel: string; value: unknown }[]
 let opened: Channels[]
 
-async function open(): Promise<Channels> {
+async function open(extra: Partial<ChannelsDeps> = {}): Promise<Channels> {
   const store = new ChannelStore(dir)
   await store.init()
   const c = new Channels({
@@ -86,6 +86,7 @@ async function open(): Promise<Channels> {
     selfName: () => '林夏',
     locale: () => 'zh-CN',
     now: () => ++now,
+    ...extra,
   })
   opened.push(c)
   return c
@@ -898,6 +899,54 @@ describe('协作频道：聊天派的活（消息通道）', () => {
     expect(relayed).toMatchObject({ assigneeId: b, chat: { root: message.id } })
     await c.taskAction(relayed.id, 'reassign', d)
     expect(tasks(c, ch).at(-1)).toMatchObject({ assigneeId: d, chat: { via: 'qq', root: message.id } })
+  })
+
+  it('没 @：接着交给这条聊天上一次派的成员，带上交给了谁；斜杠命令、电脑上发的、成员不能派了都不接（docs/ui/im-channel-ease.md §2 A）', async () => {
+    const { c, a, ch } = await setup()
+    await c.post(ch, { text: '@小明 改登录按钮', clientId: '1' }, undefined, 'wechat')
+    await settle()
+    await finishLast(c, '改好了。')
+    const first = tasks(c, ch)[0]
+    const more = await c.post(ch, { text: '再改', clientId: '2' }, undefined, 'wechat')
+    expect(more.routed).toEqual({ memberId: a, title: first.title })
+    expect(more.root).not.toBeNull()
+    expect(more.message.handed).toMatchObject({ memberId: a })
+    await settle()
+
+    expect((await c.post(ch, { text: '/compact', clientId: '3' }, undefined, 'wechat')).routed).toBeNull()
+    expect((await c.post(ch, { text: '再改', clientId: '4' })).routed).toBeNull()
+    // 成员改成完全放行：聊天不能再派给它，不接
+    await c.saveMember(ch, { ...agent('小明', { settings: { permissionMode: 'full' } }), id: a } as never)
+    const after = await c.post(ch, { text: '再改', clientId: '5' }, undefined, 'wechat')
+    expect(after.routed).toBeNull()
+    expect(after.root).toBeNull()
+  })
+
+  it('聊天发的短话也交给牵头；电脑上的短话照旧不交', async () => {
+    // 牵头要有频道工具（本机成员）
+    const c = await open({ channelTools: true })
+    const a = await c.saveMember(null, agent('小明'))
+    const ch = await c.create({ name: 'ch', memberIds: [a] })
+    await c.update(ch, { lead: a })
+    const chat = await c.post(ch, { text: '看看', clientId: '1' }, undefined, 'qq')
+    expect(chat.root).toBe(chat.message.id)
+    await settle()
+    const n = tasks(c, ch).length
+    expect(n).toBeGreaterThan(0)
+    await c.post(ch, { text: '看看', clientId: '2' })
+    await settle()
+    expect(tasks(c, ch)).toHaveLength(n)
+  })
+
+  it('设置成「自动改文件」：自动改文件的成员也能从聊天派；完全放行始终不能', async () => {
+    let mode: 'ask' | 'edits' = 'ask'
+    const c = await open({ chatMode: () => mode })
+    const edits = await c.saveMember(null, agent('改', { settings: { permissionMode: 'edits' } }))
+    const full = await c.saveMember(null, agent('全', { settings: { permissionMode: 'full' } }))
+    expect(c.chatAccess(edits).allowed).toBe(false)
+    mode = 'edits'
+    expect(c.chatAccess(edits).allowed).toBe(true)
+    expect(c.chatAccess(full).allowed).toBe(false)
   })
 
   it('没 @、没牵头：root 是 null（没人接），消息照样进频道', async () => {

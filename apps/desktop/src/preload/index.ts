@@ -651,6 +651,7 @@ const im: ImBridgeApi = {
   unbind: platform => call('im:unbind', platform),
   setProject: projectId => call('im:setProject', projectId),
   setTarget: (target, channelId) => call('im:setTarget', target, channelId),
+  setChat: input => call('im:setChat', input),
   onChange: cb => {
     const listener = (_event: Electron.IpcRendererEvent, value: ImState): void => cb(value)
     on('im:changed', listener)

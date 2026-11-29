@@ -43,6 +43,15 @@ export interface ImTargetChannel {
 
 export type ImTarget = 'session' | 'channel'
 
+/** 聊天里派的活最多用哪一档（docs/ui/im-channel-ease.md §2 B）：每步问我 / 自动改文件；完全放行不能从聊天用 */
+export type ImChatMode = 'ask' | 'edits'
+
+export interface ImChatInput {
+  chatMode?: ImChatMode
+  /** 放宽到自动改文件时：界面上确认过风险 */
+  accepted?: boolean
+}
+
 export interface ImState {
   /** 系统加密可用；不可用时不能保存凭据，不让连接 */
   cipher: boolean
@@ -51,6 +60,7 @@ export interface ImState {
   /** 消息进新对话还是频道 */
   target: ImTarget
   channelId: string | null
+  chatMode: ImChatMode
   /** 能选的频道：本机的、没归档的 */
   targets: ImTargetChannel[]
   channels: ImChannelState[]

@@ -1,6 +1,8 @@
-// 手机看频道（第三批 C5，docs/mobile-app.md §15.6，只读）：网关的 channels（列表、成员）、channelMessages（时间线分页）、
+// 手机看频道（第三批 C5，docs/mobile-app.md §15.6）：网关的 channels（列表、成员）、channelMessages（时间线分页）、
 // channelImage（一张图）；电脑推 channels:changed（{kind: 'channels'}，重取列表）和 channels:message
 // （{kind: 'channelMessage', channelId, message}，开着的那个频道的新消息、任务卡状态变化，按 id 替换）。
+// 本机频道能操作（docs/ui/im-channel-ease.md §2 C）：channelPost 发言、channelFlow 提案和流程卡、channelTask 停 / 重试，
+// 任务卡等你确认的照会话审批用 engine:answer；channelNeeds 是「需要你」，后台时新来的发通知。
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -9,6 +11,7 @@ import '../connection/connections.dart';
 import '../connection/desktop_link.dart';
 import '../i18n/i18n.dart';
 import '../protocol/json.dart';
+import 'retry.dart' show uuid;
 
 /// 频道成员（人或 AI）
 extension type ChannelMember(Json json) implements Json {
@@ -86,11 +89,186 @@ extension type ChannelEntry(Json json) implements Json {
     );
   }
 
+  // 本机任务卡（im-channel-ease §2 C）：等你确认的那一项、同时等几项、接力被拦下、是不是流程里的一步
+  Json? get request => objOrNull(json['request']);
+  int get waitingCount => (json['waitingCount'] as num?)?.toInt() ?? 0;
+  bool get held => json['held'] == true;
+  bool get flowStep => json['flowStep'] == true;
+
+  // 流程卡（kind 是 flow）：status 是 planning / draft / running / paused / done / stopped
+  String? get plannerId => str(json['plannerId']);
+  String? get pauseReason => str(objOrNull(json['paused'])?['reason']);
+  String? get pauseStepId => str(objOrNull(json['paused'])?['stepId']);
+  String? get pauseLimit => str(objOrNull(json['paused'])?['limit']);
+
+  /// 拟计划那一轮没做完就关了：错误原文（可能是空串）；没失败时 null
+  String? get planFailed =>
+      json['planFailed'] is String ? json['planFailed'] as String : null;
+  List<FlowStepEntry> get steps => [
+    for (final s in objList(json['steps'])) FlowStepEntry(s),
+  ];
+  List<FlowQuestion> get questions => [
+    for (final q in objList(json['questions'])) FlowQuestion(q),
+  ];
+
   // 事件
   String get event => str(json['event']) ?? '';
   String get actorId => str(json['actorId']) ?? '';
   String? get targetId => str(json['targetId']);
   String? get value => str(json['value']);
+}
+
+/// 流程卡里的一步
+extension type FlowStepEntry(Json json) implements Json {
+  String get id => str(json['id']) ?? '';
+  String get title => str(json['title']) ?? '';
+  String get memberId => str(json['memberId']) ?? '';
+
+  /// pending / running / asking / gated / delivered / failed / stopped
+  String get status => str(json['status']) ?? 'pending';
+  bool get gate => json['gate'] == true;
+
+  /// 这一步在问你、还没回答的问题
+  String? get question => str(json['question']);
+
+  /// 交付了等你确认时：交付的说明
+  String? get summary => str(json['summary']);
+}
+
+/// 拟计划的成员开工前问你的一个问题
+extension type FlowQuestion(Json json) implements Json {
+  String get q => str(json['q']) ?? '';
+  List<String> get options => [
+    for (final o in (json['options'] as List? ?? const []))
+      if (o is String) o,
+  ];
+  String? get answer => str(json['answer']);
+}
+
+/// 流程卡上现在能点的（同电脑流程卡）：草稿有没答的问题先答，答完能开工 / 放弃；停下了继续 / 停止；
+/// 进行中能停止。交付了等你确认的通过 / 打回、在问你的回答按步骤给（见 _FlowCard）。改计划、换人拟计划到电脑上
+enum FlowButton { answers, start, discard, resume, stop }
+
+List<FlowButton> flowButtons(ChannelEntry f) {
+  if (f.kind != 'flow') return const [];
+  final unanswered = f.questions.any((q) => q.answer == null);
+  return switch (f.status) {
+    'draft' when f.planFailed != null => const [],
+    'draft' when unanswered => const [FlowButton.answers, FlowButton.discard],
+    'draft' when f.steps.isNotEmpty => const [
+      FlowButton.start,
+      FlowButton.discard,
+    ],
+    'draft' => const [FlowButton.discard],
+    'paused' => const [FlowButton.resume, FlowButton.stop],
+    'running' => const [FlowButton.stop],
+    _ => const [],
+  };
+}
+
+/// 流程停下的原因（同电脑 channels.flow.pause.*）
+String flowPauseText(String? reason, String? limit) => switch (reason) {
+  'failed' => L('有一步失败了', 'A step failed'),
+  'no-delivery' => L('有一步做完了但没交付', 'A step finished without delivering'),
+  'reject-limit' => L('打回次数到了上限', 'Too many rejections'),
+  'ask-timeout' => L('等回答超时', 'Timed out waiting for an answer'),
+  'limit' => switch (limit) {
+    'rounds' => L('到了轮数上限', 'Reached the round limit'),
+    'cost' => L('到了花费上限', 'Reached the cost limit'),
+    _ => L('到了时长上限', 'Reached the time limit'),
+  },
+  'dirty' => L('主目录有没提交的改动', 'The main folder has uncommitted changes'),
+  _ => L('停下了', 'Paused'),
+};
+
+/// 流程卡状态的字
+String flowStatusText(String status) => switch (status) {
+  'planning' => L('拟计划中', 'Planning'),
+  'draft' => L('等你开工', 'Ready to start'),
+  'running' => L('进行中', 'Running'),
+  'paused' => L('停下了', 'Paused'),
+  'done' => L('完成', 'Done'),
+  _ => L('已停止', 'Stopped'),
+};
+
+/// 任务卡上手机能点的：在做 / 等你时停止，排队时取消，接力被拦下时继续，失败 / 停了重试（流程里的一步由流程卡继续）
+List<String> taskButtons(ChannelEntry t) {
+  if (t.kind != 'task') return const [];
+  return switch (t.status) {
+    'running' || 'waiting' => const ['stop'],
+    'queued' when t.held => const ['continue', 'cancel'],
+    'queued' => const ['cancel'],
+    'failed' || 'stopped' when !t.flowStep => const ['retry'],
+    _ => const [],
+  };
+}
+
+/// 输入框里正在打的 @：光标前最后一个 @ 到光标之间没有空白时，返回 @ 的位置和已打的字
+({int at, String query})? mentionQuery(String text, int cursor) {
+  if (cursor < 0 || cursor > text.length) return null;
+  final before = text.substring(0, cursor);
+  final at = before.lastIndexOf('@');
+  if (at < 0) return null;
+  final query = before.substring(at + 1);
+  if (RegExp(r'\s').hasMatch(query)) return null;
+  // @ 前面是字母数字时是邮箱之类，不弹
+  if (at > 0 && RegExp(r'[A-Za-z0-9]').hasMatch(before[at - 1])) return null;
+  return (at: at, query: query);
+}
+
+/// 能 @ 的成员：这个频道里的 AI 成员，名字包含已打的字（不分大小写）
+List<ChannelMember> mentionCandidates(
+  Iterable<String> memberIds,
+  Map<String, ChannelMember> members,
+  String query,
+) {
+  final q = query.toLowerCase();
+  return [
+    for (final id in memberIds)
+      if (members[id] case final m?
+          when m.agent && m.name.toLowerCase().contains(q))
+        m,
+  ];
+}
+
+/// 选了成员：把正在打的 @… 换成「@名字 」，返回新文字和光标位置
+({String text, int cursor}) insertMention(
+  String text,
+  int at,
+  int cursor,
+  String name,
+) {
+  final insert = '@$name ';
+  return (
+    text: text.substring(0, at) + insert + text.substring(cursor),
+    cursor: at + insert.length,
+  );
+}
+
+/// 「需要你」一条（channelNeeds）：通知用
+extension type ChannelNeed(Json json) implements Json {
+  String get key => str(json['key']) ?? '';
+  String get sig => str(json['sig']) ?? '';
+  String get kind => str(json['kind']) ?? '';
+  String get channelId => str(json['channelId']) ?? '';
+}
+
+/// 后台时要提醒的「需要你」：拟好的计划、停下 / 等你确认的流程、被拦下的接力、失败、要你决定的、提议；
+/// 审批不在这里（成员会话的「等你处理」已经提醒）。刚连上（prev 为 null）不算
+const channelAlertKinds = {'flow', 'held', 'failed', 'decision', 'proposal'};
+
+List<ChannelNeed> channelAlerts(
+  List<ChannelNeed>? prev,
+  List<ChannelNeed> next,
+) {
+  if (prev == null) return const [];
+  final before = {for (final n in prev) '${n.key}/${n.sig}'};
+  return [
+    for (final n in next)
+      if (channelAlertKinds.contains(n.kind) &&
+          !before.contains('${n.key}/${n.sig}'))
+        n,
+  ];
 }
 
 /// 失败原因代码 → 一句话（同电脑 run.reason.*；认不出的不写，留错误原文）
@@ -314,6 +492,37 @@ class ChannelTimeline extends ChangeNotifier {
     await l.call('teamApprove', [taskId, yes]);
     if (!_disposed) await _load();
   }
+
+  /// 能不能在这里操作：连着、这部手机是「可以操作」
+  bool get canAct =>
+      _link?.state == LinkState.ready && _link?.hello?.access == 'act';
+
+  Future<Object?> _call(String method, List<Object?> args) {
+    final l = _link;
+    if (l == null) throw const LinkNotReady();
+    return l.call(method, args);
+  }
+
+  /// 在频道里发一条（等于你在电脑上发言：@ 成员派活，不 @ 交给牵头）；新消息由电脑推回来
+  Future<void> post(String text) => _call('channelPost', [
+    channelId,
+    {'text': text, 'clientId': uuid()},
+  ]);
+
+  /// 流程卡上的操作：{type: start | discard | stop | resume, messageId}、gate、answer、answers
+  Future<void> flow(Json action) => _call('channelFlow', [channelId, action]);
+
+  /// 任务卡：stop / cancel / retry / continue
+  Future<void> task(String taskId, String action) =>
+      _call('channelTask', [channelId, taskId, action]);
+
+  /// 任务卡等你确认的那一项：照会话里的审批答（只给允许 / 拒绝）
+  Future<void> answerRequest(String sessionId, String requestId, bool allow) =>
+      _call('engine:answer', [
+        sessionId,
+        requestId,
+        {'type': allow ? 'allow' : 'deny'},
+      ]);
 
   /// 一条消息里的第 index 张图（放不进一帧时电脑缩小了）
   Future<Json> image(String messageId, int index) async {

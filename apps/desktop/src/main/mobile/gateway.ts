@@ -7,7 +7,8 @@
 //   工具（Git / 文件 / 产物 / 任务）和加项目也由网关放行（PHONE_TOOLS、directories、addProject，§18.4）；
 //   反馈（feedback:*，FEEDBACK_ACCESS，docs/mobile-app.md §8.5）转给电脑的设置 › 反馈，令牌不离开电脑；
 //   PR（prs、prFix、prMerge…，PR_ACCESS，docs/mobile-app.md §15.4）转给电脑的 session-status，让 AI 修的文字由电脑拼；
-//   频道只读（channels、channelMessages、channelImage，CHANNEL_METHODS，§15.6）：只给本机频道，正文截短、图片按需取；
+//   频道（channels、channelMessages、channelImage，CHANNEL_METHODS，§15.6）：正文截短、图片按需取；本机频道能发言、
+//   操作提案和流程卡、停止 / 重试任务（channelPost、channelFlow、channelTask，要「可以操作」，docs/ui/im-channel-ease.md §2 C）；
 //   AI 审查结果（reviews、reviewItem、reviewFix，REVIEW_ACCESS，§15.5）：存在电脑主进程，修的文字由电脑拼；
 //   充值（store、checkout*，CHECKOUT_ACCESS，§15.13）：借电脑的账号下单，令牌不离开电脑，支付链接不写日志。
 import { randomUUID } from 'node:crypto'
@@ -25,6 +26,7 @@ import {
   type ImageAttachment,
   type QueuedMessage,
   type AccountQuota,
+  type ApprovalRequest,
   type ArtifactResponse,
   type IpcChannelSpec,
   type Item,
@@ -67,6 +69,10 @@ import type {
   ChannelAttachments,
   ChannelMember,
   ChannelMessage,
+  ChannelNeed,
+  ChannelTaskAction,
+  FlowAction,
+  PostInput,
   TeamInboxItem,
   TeamInboxPatch,
 } from '../../shared/types/channels'
@@ -200,7 +206,14 @@ export interface PhoneChannels {
     teams?: { id: string; name: string }[]
     inbox?: TeamInboxItem[]
     inboxSupported?: boolean
+    needs?: ChannelNeed[]
   }
+  /** 本机频道里发言、操作流程卡、任务卡（docs/ui/im-channel-ease.md §2 C）：和电脑上同一套 Channels 方法 */
+  post?(channelId: string, input: PostInput): Promise<unknown>
+  flowAction?(channelId: string, action: FlowAction): Promise<unknown>
+  taskAction?(taskId: string, action: ChannelTaskAction): Promise<void>
+  /** 任务卡在哪个频道（没有这张卡时 null） */
+  taskChannel?(taskId: string): string | null
   patchInbox?(teamId: string, key: string, patch: TeamInboxPatch): Promise<void>
   approveTask?(taskId: string, approve: boolean): Promise<void>
   page(
@@ -535,18 +548,84 @@ export function phoneReviews(turns: SessionReviews): SessionReviews {
   return out
 }
 
-/** 手机看频道的调用（docs/mobile-app.md §15.6）：第一版只读，「只看」的手机也能用 */
+/** 手机看频道的调用（docs/mobile-app.md §15.6）：看的「只看」的手机也能用；CHANNEL_ACT 里的要「可以操作」 */
 export const CHANNEL_METHODS = new Set([
   'channels',
   'channelMessages',
   'channelImage',
   'channelUnwatch',
+  'channelNeeds',
+  'channelPost',
+  'channelFlow',
+  'channelTask',
   'teamInbox',
   'teamInboxPatch',
   'teamApprove',
 ])
+/** 本机频道里的写操作（docs/ui/im-channel-ease.md §2 C） */
+const CHANNEL_ACT = new Set(['channelPost', 'channelFlow', 'channelTask'])
+/** 手机上能对任务卡做的：停、取消排队、重试、放行被拦下的接力 */
+const PHONE_TASK_ACTIONS: ReadonlySet<string> = new Set<ChannelTaskAction>(['stop', 'cancel', 'retry', 'continue'])
 /** 频道消息正文最多给手机多少字 */
 export const CHANNEL_TEXT_LIMIT = 4000
+/** 手机在频道里发一条最多多少字（同电脑输入框的上限） */
+const CHANNEL_POST_LIMIT = 20_000
+/** 回答、打回说明最多多少字 */
+const CHANNEL_ANSWER_LIMIT = 4000
+
+/** 手机发来的流程卡操作：只认开工 / 放弃 / 停止 / 暂停 / 继续、人工关卡、回答问题；改计划、换人拟计划到电脑上 */
+export function phoneFlowAction(raw: unknown): FlowAction {
+  const a = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const messageId = asString(a.messageId)
+  switch (a.type) {
+    case 'start':
+    case 'discard':
+    case 'stop':
+    case 'pause':
+    case 'resume':
+      return { type: a.type, messageId }
+    case 'gate': {
+      if (a.decision !== 'approve' && a.decision !== 'reject') throw new Error('MOBILE_BAD_ARGUMENT')
+      const note = typeof a.note === 'string' ? a.note.trim().slice(0, CHANNEL_ANSWER_LIMIT) : ''
+      if (a.decision === 'reject' && !note) throw new Error('MOBILE_BAD_ARGUMENT')
+      return { type: 'gate', messageId, stepId: asString(a.stepId), decision: a.decision, ...(note ? { note } : {}) }
+    }
+    case 'answer':
+      return { type: 'answer', messageId, stepId: asString(a.stepId), text: asString(a.text, CHANNEL_ANSWER_LIMIT) }
+    case 'answers': {
+      if (!Array.isArray(a.answers) || !a.answers.length || a.answers.length > 20)
+        throw new Error('MOBILE_BAD_ARGUMENT')
+      return { type: 'answers', messageId, answers: a.answers.map(x => asString(x, CHANNEL_ANSWER_LIMIT)) }
+    }
+    default:
+      throw new Error('MOBILE_BAD_ARGUMENT')
+  }
+}
+
+/** 手机发来的一条频道消息：正文、回复哪条、防重复的 id；图片和文件第一版不带 */
+export function phonePost(raw: unknown): PostInput {
+  const p = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const text = asString(p.text, CHANNEL_POST_LIMIT)
+  if (!text.trim()) throw new Error('MOBILE_BAD_ARGUMENT')
+  const replyToId = p.replyToId == null ? null : asString(p.replyToId)
+  return { text, replyToId, clientId: `mobile:${asString(p.clientId, 100)}` }
+}
+
+/** 「需要你」一条（通知用）：种类、停下原因、在哪、一句话 */
+export function phoneNeed(n: ChannelNeed): Record<string, unknown> {
+  return {
+    key: n.key,
+    sig: n.sig,
+    kind: n.kind,
+    pause: n.pause ?? null,
+    channelId: n.channelId,
+    messageId: n.messageId ?? null,
+    taskId: n.taskId ?? null,
+    memberId: n.memberId,
+    text: cut(n.text, 200),
+    at: n.at,
+  }
+}
 
 /** 电脑文件接口的报错是不是「文件 / 目录 / 会话不存在」（其余当读不到：机器离线、SSH 断了） */
 export function fileMissing(e: unknown): boolean {
@@ -600,8 +679,42 @@ export function phoneChannelMessage(m: ChannelMessage, selfId: string | null = n
       reason: m.reason ?? null,
       runs: m.runs?.length ?? 0,
       canApprove: m.status === 'approval' && !!selfId && m.ownerId === selfId,
+      // 本机卡（docs/ui/im-channel-ease.md §2 C）：等你确认的那一项（手机照会话里的审批答）、接力被拦下
+      request: m.status === 'waiting' && m.request ? phoneTaskRequest(m.request) : null,
+      waitingCount: m.status === 'waiting' ? (m.waitingCount ?? 1) : 0,
+      held: m.status === 'queued' && !!m.relay?.held,
+      flowStep: !!m.flow,
     }
-  if (m.threadId || m.flow) return null
+  if (m.threadId) return null
+  if (m.flow) {
+    const f = m.flow
+    return {
+      ...base,
+      kind: 'flow',
+      authorId: m.authorId,
+      // 旧版 App 不认 flow，当消息显示这一句
+      text: cut(f.title, 300),
+      title: cut(f.title, 300),
+      status: f.status,
+      paused: f.paused ? { reason: f.paused.reason, stepId: f.paused.stepId, limit: f.paused.limit ?? null } : null,
+      plannerId: f.planner?.memberId ?? null,
+      planFailed: f.planFailed ? (cut(f.planFailed.error, 300) ?? '') : null,
+      steps: f.steps.slice(0, 30).map(s => ({
+        id: s.id,
+        title: cut(s.title, 300),
+        memberId: s.memberId,
+        status: s.status,
+        gate: s.gate === true,
+        question: cut(s.question?.text, CHANNEL_ANSWER_LIMIT),
+        summary: s.status === 'gated' ? cut(s.result?.summary, 500) : null,
+      })),
+      questions: (f.questions ?? []).slice(0, 10).map(q => ({
+        q: cut(q.q, 1000),
+        options: q.options.slice(0, 8).map(o => cut(o, 200)),
+        answer: cut(q.answer, 1000),
+      })),
+    }
+  }
   return {
     ...base,
     kind: 'message',
@@ -611,6 +724,17 @@ export function phoneChannelMessage(m: ChannelMessage, selfId: string | null = n
     taskId: m.taskId ?? null,
     images: (m.attached?.images ?? []).length,
     files: (m.attached?.files ?? []).map(f => f.name),
+  }
+}
+
+/** 任务卡等你确认的那一项：手机卡片上写做什么；命令、问答、计划的细节到会话里看 */
+function phoneTaskRequest(r: ApprovalRequest): Record<string, unknown> {
+  return {
+    requestId: r.requestId,
+    kind: r.kind,
+    title: cut(r.title, 200),
+    command: cut(r.command, 300),
+    files: (r.changes ?? []).slice(0, 5).map(c => c.path),
   }
 }
 
@@ -1613,8 +1737,41 @@ export class MobileGateway {
         teams: (state.teams ?? []).map(t => ({ id: t.id, name: cut(t.name, 100) })),
       }
     }
+    if (method === 'channelNeeds') {
+      // 「需要你」（通知用）：只给本机频道的
+      const local = new Set(visible.filter(ch => ch.scope === 'local').map(ch => ch.id))
+      return {
+        needs: (state.needs ?? [])
+          .filter(n => local.has(n.channelId))
+          .slice(0, 100)
+          .map(phoneNeed),
+      }
+    }
     const id = asString(args[0])
     if (!visible.some(ch => ch.id === id)) throw new Error('MOBILE_NOT_FOUND')
+    if (CHANNEL_ACT.has(method)) {
+      if (access !== 'act') throw new Error('MOBILE_FORBIDDEN')
+      // 只在本机频道、没归档的里操作；团队频道仍只能看和同意派活
+      const ch = visible.find(x => x.id === id)!
+      if (ch.scope !== 'local' || ch.archivedAt) throw new Error('MOBILE_FORBIDDEN')
+      if (method === 'channelPost') {
+        if (!c.post) throw new Error('MOBILE_UNSUPPORTED')
+        await c.post(id, phonePost(args[1]))
+        return null
+      }
+      if (method === 'channelFlow') {
+        if (!c.flowAction) throw new Error('MOBILE_UNSUPPORTED')
+        await c.flowAction(id, phoneFlowAction(args[1]))
+        return null
+      }
+      const taskId = asString(args[1])
+      const action = args[2]
+      if (typeof action !== 'string' || !PHONE_TASK_ACTIONS.has(action)) throw new Error('MOBILE_BAD_ARGUMENT')
+      if (!c.taskAction || !c.taskChannel) throw new Error('MOBILE_UNSUPPORTED')
+      if (c.taskChannel(taskId) !== id) throw new Error('MOBILE_NOT_FOUND')
+      await c.taskAction(taskId, action as ChannelTaskAction)
+      return null
+    }
     if (method === 'channelMessages') {
       const before = typeof args[1] === 'number' ? args[1] : null
       const beforeId = typeof args[2] === 'string' ? args[2] : null

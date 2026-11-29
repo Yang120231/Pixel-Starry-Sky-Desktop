@@ -29,7 +29,8 @@ export interface RootMemory {
 
 /** 流程上要你回的编号（要存盘：草稿重启后还在，审批不用，重启后引擎的请求也没了） */
 export interface FlowAsk {
-  kind: 'plan' | 'questions' | 'step'
+  /** gate：一步交付了等你确认（人工关卡，docs/ui/im-channel-ease.md §2 A） */
+  kind: 'plan' | 'questions' | 'step' | 'gate'
   root: string
   channelId: string
   messageId: string
@@ -48,10 +49,15 @@ export interface BridgeChannels {
   info(channelId: string): { name: string; members: ChatMemberAccess[] } | null
   access(memberId: string): ChatMemberAccess
   mentions(channelId: string, text: string): string[]
-  /** root：要跟的那条消息；null 是没人接 */
-  post(channelId: string, text: string, clientId: string): Promise<{ root: string | null }>
+  /** root：要跟的那条消息；null 是没人接。routed：没 @ 谁、接着上一次派的活时交给了谁 */
+  post(
+    channelId: string,
+    text: string,
+    clientId: string,
+  ): Promise<{ root: string | null; routed?: { memberId: string; title: string } | null }>
   items(channelId: string): readonly ChannelMessage[]
-  stopTask(taskId: string, action: 'cancel' | 'stop'): Promise<unknown>
+  /** continue：放行被拦下的接力 */
+  stopTask(taskId: string, action: 'cancel' | 'stop' | 'continue'): Promise<unknown>
   flow(channelId: string, action: FlowAction): Promise<unknown>
 }
 
@@ -100,11 +106,17 @@ export class ChannelRoute {
     if (blocked.length)
       return this.h.enqueue(this.h.say('im.chat.blocked', { names: blocked.map(a => a.name).join('、') }))
     let root: string | null
+    let routed: Awaited<ReturnType<BridgeChannels['post']>>['routed']
     try {
-      ;({ root } = await ch.post(channelId, text, clientId))
+      ;({ root, routed } = await ch.post(channelId, text, clientId))
     } catch (e) {
       return this.h.enqueue(this.h.say('im.chat.failed', { error: cut(String((e as Error).message), LINE_MAX) }))
     }
+    // 没 @ 谁、接着交给上一次派的成员：说一声交给了谁（docs/ui/im-channel-ease.md §2 A）
+    if (root && routed)
+      await this.h.enqueue(
+        this.h.say('im.chat.routedFollow', { who: ch.access(routed.memberId).name, title: cut(routed.title, 60) }),
+      )
     if (!root) {
       const members = info.members
         .filter(m => m.allowed)
@@ -239,12 +251,26 @@ export class ChannelRoute {
         )
       }
       const round = ch.items(root.channelId).find(x => x.id === s.taskId)
-      if (s.status === 'gated' && this.first(root, `gate:${s.id}:${round?.kind === 'task' ? round.round : 0}`))
-        await this.h.enqueue(this.h.say('im.chat.gated', { who, title: s.title }))
+      const sig = `${s.id}:${round?.kind === 'task' ? round.round : 0}`
+      if (s.status === 'gated' && this.first(root, `gate:${sig}`)) {
+        // 交付了等你确认：带编号，聊天里回「通过」「打回 要改什么」
+        const n = this.addAsk(root, m, { kind: 'gate', stepId: s.id, sig })
+        await this.h.enqueue(
+          this.h.say('im.chat.gated', { n, who, title: s.title, summary: cut(s.result?.summary ?? '', LINE_MAX) }),
+        )
+      }
     }
     if (f.paused && this.first(root, `paused:${m.id}:${f.paused.reason}:${f.paused.stepId}:${f.since?.at ?? 0}`))
       await this.h.enqueue(
-        this.h.say(f.paused.reason === 'limit' ? 'im.chat.flowLimit' : 'im.chat.flowPaused', { title: f.title }),
+        f.paused.reason === 'limit'
+          ? this.h.say('im.chat.flowLimit', {
+              title: f.title,
+              limit: this.h.say(`im.chat.limit.${f.paused.limit ?? 'time'}` as TranslationKey),
+            })
+          : this.h.say('im.chat.flowPaused', {
+              title: f.title,
+              reason: this.h.say(`im.chat.pause.${f.paused.reason}` as TranslationKey),
+            }),
       )
   }
 
@@ -431,6 +457,11 @@ export class ChannelRoute {
       if (ask.kind === 'plan' && f.status === 'draft' && this.planSig(ch, root, m) === ask.sig) return m
       if (ask.kind === 'questions' && f.status === 'draft' && fingerprint(f.questions) === ask.sig) return m
       if (ask.kind === 'step' && String(f.steps.find(s => s.id === ask.stepId)?.question?.at) === ask.sig) return m
+      if (ask.kind === 'gate' && f.steps.find(s => s.id === ask.stepId)?.status === 'gated') {
+        const step = f.steps.find(s => s.id === ask.stepId)!
+        const round = ch.items(ask.channelId).find(x => x.id === step.taskId)
+        if (`${step.id}:${round?.kind === 'task' ? round.round : 0}` === ask.sig) return m
+      }
     }
     this.dropAsk(n)
     return null
@@ -452,7 +483,11 @@ export class ChannelRoute {
     const ch = this.h.channels()
     const m = ch && this.current(ch, n, ask)
     if (!ch || !m) await this.h.enqueue(this.h.say('im.chat.expired', { n }))
-    else if (ask.kind !== 'plan') await this.h.enqueue(this.h.say('im.chat.useAnswer', { n }))
+    else if (ask.kind === 'gate') {
+      // 交付等你确认：同意就是通过；拒绝要写改什么
+      if (allow) await this.gateAct(n, ask, ch, m, true)
+      else await this.h.enqueue(this.h.say('im.chat.gateNeedsNote'))
+    } else if (ask.kind !== 'plan') await this.h.enqueue(this.h.say('im.chat.useAnswer', { n }))
     else if (!allow) await this.act(n, ask, ch, { type: 'discard', messageId: m.id })
     else {
       const blocked = this.blockedIn(ch, m.flow)
@@ -462,12 +497,100 @@ export class ChannelRoute {
     return true
   }
 
+  /** 通过 / 打回一步交付（n 是 null 时：只有一件在等你确认的交付才算它） */
+  async gate(n: number | null, approve: boolean, note = ''): Promise<boolean> {
+    const ch = this.h.channels()
+    const open = ch ? this.open().filter(a => a.kind === 'gate') : []
+    const k = n ?? (open.length === 1 ? open[0].n : null)
+    if (k === null) {
+      if (open.length > 1) await this.which(open)
+      return open.length > 1
+    }
+    const ask = this.h.memory().asks[k]
+    if (!ask || ask.kind !== 'gate') return false
+    const m = ch && this.current(ch, k, ask)
+    if (!ch || !m) await this.h.enqueue(this.h.say('im.chat.expired', { n: k }))
+    else if (!approve && !note.trim()) await this.h.enqueue(this.h.say('im.chat.gateNeedsNote'))
+    else await this.gateAct(k, ask, ch, m, approve, note.trim())
+    return true
+  }
+
+  private async gateAct(
+    n: number,
+    ask: FlowAsk,
+    ch: BridgeChannels,
+    m: FlowMessage,
+    approve: boolean,
+    note = '',
+  ): Promise<void> {
+    const step = m.flow.steps.find(s => s.id === ask.stepId)
+    try {
+      await ch.flow(ask.channelId, {
+        type: 'gate',
+        messageId: m.id,
+        stepId: ask.stepId!,
+        decision: approve ? 'approve' : 'reject',
+        ...(approve ? {} : { note }),
+      })
+      this.dropAsk(n)
+      await this.h.enqueue(
+        approve
+          ? this.h.say('im.chat.gateDone', { title: step?.title ?? '' })
+          : this.h.say('im.chat.gateBack', { who: ch.access(step?.memberId ?? '').name }),
+      )
+    } catch (e) {
+      await this.h.enqueue(this.h.say('im.chat.failed', { error: cut(String((e as Error).message), LINE_MAX) }))
+    }
+  }
+
+  /** 现在还作数的编号（过时的顺手作废） */
+  open(): { n: number; kind: FlowAsk['kind'] }[] {
+    const ch = this.h.channels()
+    if (!ch) return []
+    return Object.entries(this.h.memory().asks)
+      .filter(([n, ask]) => this.current(ch, Number(n), ask))
+      .map(([n, ask]) => ({ n: Number(n), kind: ask.kind }))
+  }
+
+  /** 有几件等你：列出编号让你带上 */
+  which(items: { n: number; label?: string; kind: string }[]): Promise<void> {
+    const list = items.map(i => `#${i.n} ${i.label ?? this.h.say(`im.chat.kind.${i.kind}` as TranslationKey)}`)
+    return this.h.enqueue(this.h.say('im.chat.which', { n: items.length, list: list.join('\n'), first: items[0].n }))
+  }
+
+  /** 「继续」：聊天派的、停下的流程接着做，被拦下的接力放行；没有可继续的返回 false（当普通消息发） */
+  async resume(): Promise<boolean> {
+    const ch = this.h.channels()
+    if (!ch) return false
+    let resumed = 0
+    try {
+      for (const root of this.h.memory().roots)
+        for (const m of this.itemsOf(ch, root)) {
+          if (isFlow(m) && m.flow.status === 'paused') {
+            await ch.flow(root.channelId, { type: 'resume', messageId: m.id })
+            resumed++
+            await this.h.enqueue(this.h.say('im.chat.resumed', { title: m.flow.title }))
+          } else if (isTask(m) && m.status === 'queued' && m.relay?.held && m.relay.held !== 'chat') {
+            // 因为成员权限比聊天允许的宽而拦下的（held: chat）只能在电脑上放行
+            await ch.stopTask(m.id, 'continue')
+            resumed++
+            await this.h.enqueue(this.h.say('im.chat.resumed', { title: m.title }))
+          }
+        }
+    } catch (e) {
+      await this.h.enqueue(this.h.say('im.chat.failed', { error: cut(String((e as Error).message), LINE_MAX) }))
+      return true
+    }
+    return resumed > 0
+  }
+
   async answer(n: number, raw: string): Promise<boolean> {
     const ask = this.h.memory().asks[n]
     if (!ask) return false
     const ch = this.h.channels()
     const m = ch && this.current(ch, n, ask)
     if (!ch || !m) await this.h.enqueue(this.h.say('im.chat.expired', { n }))
+    else if (ask.kind === 'gate') await this.gateAct(n, ask, ch, m, false, raw.trim())
     else if (ask.kind === 'plan') await this.h.enqueue(this.h.say('im.chat.planHow', { n }))
     else if (ask.kind === 'step')
       await this.act(n, ask, ch, { type: 'answer', messageId: m.id, stepId: ask.stepId!, text: raw.trim() })

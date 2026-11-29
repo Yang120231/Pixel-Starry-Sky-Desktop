@@ -122,6 +122,13 @@ class DemoDesktop {
   /// 团队演示的状态：收件箱（能标已读、归档）、答过的任务卡
   List<Json> _inbox = [for (final i in L10n.teamInbox) obj(_recent(i))];
   final _approved = <String, bool>{};
+
+  /// 本机频道演示（docs/ui/im-channel-ease.md §2 C）：改过的卡片（按 id 换掉）、手机上发的消息
+  final _channelEdits = <String, Json>{};
+  final _channelPosted = <Json>[];
+
+  /// 频道里等你确认的那张任务卡的会话（不在会话列表里，答复只改卡片）
+  static const _channelSession = 'demo-ch-review';
   int _ids = 0;
   String _id(String p) => '$p${++_ids}';
   int get _now => DateTime.now().millisecondsSinceEpoch;
@@ -442,6 +449,71 @@ class DemoDesktop {
   };
 
   /// 演示数据里写死的时间（at、lastAt）整体挪到「刚才」：最晚的一条是一分钟前
+  /// 本机频道「前端重构」现在的时间线：演示数据按时间挪到最近，换上改过的卡片，加上手机上发的
+  List<Json> _channelTimeline() => [
+    for (final m in (_recent(L10n.channelMessages) as List).map(obj))
+      _channelEdits[m['id']] ?? m,
+    ..._channelPosted,
+  ];
+
+  Json _channelCard(String id) => _channelTimeline().firstWhere(
+    (m) => m['id'] == id,
+    orElse: () => throw const LinkException('MOBILE_NOT_FOUND'),
+  );
+
+  void _channelPush(Json m) {
+    if (_channelPosted.every((x) => x['id'] != m['id'])) {
+      _channelEdits['${m['id']}'] = m;
+    }
+    _rpc?.event('channels:message', {
+      'kind': 'channelMessage',
+      'channelId': 'c1',
+      'message': m,
+    });
+  }
+
+  /// 流程卡的操作：开工、放弃、回答问题、停止 / 继续、交付通过 / 打回、回答一步的问题
+  void _channelFlow(Json a) {
+    final f = _channelCard('${a['messageId']}');
+    final steps = [
+      for (final s in objList(f['steps'])) <String, Object?>{...s},
+    ];
+    Map<String, Object?> step(String? id) =>
+        steps.firstWhere((s) => s['id'] == id);
+    var status = '${f['status']}';
+    var questions = objList(f['questions']);
+    switch (a['type']) {
+      case 'start' || 'resume':
+        status = 'running';
+        if (steps.isNotEmpty && steps.first['status'] == 'pending') {
+          steps.first['status'] = 'running';
+        }
+      case 'discard' || 'stop':
+        status = 'stopped';
+      case 'answers':
+        final answers = a['answers'] as List? ?? const [];
+        questions = [
+          for (final (i, q) in questions.indexed)
+            {...q, 'answer': i < answers.length ? answers[i] : null},
+        ];
+      case 'gate':
+        final s = step(str(a['stepId']));
+        s['status'] = a['decision'] == 'approve' ? 'delivered' : 'running';
+        s['summary'] = null;
+      case 'answer':
+        final s = step(str(a['stepId']));
+        s['question'] = null;
+        s['status'] = 'running';
+    }
+    _channelPush({
+      ...f,
+      'status': status,
+      'paused': status == 'paused' ? f['paused'] : null,
+      'steps': steps,
+      'questions': questions,
+    });
+  }
+
   static Object? _recent(Object? v) {
     final shift = DateTime.now().millisecondsSinceEpoch - 60000 - 1763435940000;
     Object? walk(Object? x) => switch (x) {
@@ -637,7 +709,40 @@ class DemoDesktop {
           };
         }
         if (id != 'c1') throw const LinkException('MOBILE_NOT_FOUND');
-        return {'messages': _recent(L10n.channelMessages), 'more': false};
+        return {'messages': _channelTimeline(), 'more': false};
+      // 本机频道的操作：改卡片，推给开着的频道
+      case 'channelNeeds':
+        return {'needs': <Json>[]};
+      case 'channelPost':
+        final text = str(obj(args.length > 1 ? args[1] : null)['text']) ?? '';
+        final m = <String, Object?>{
+          'id': _id('cp'),
+          'kind': 'message',
+          'at': _now,
+          'authorId': 'me',
+          'text': text,
+          'format': 'plain',
+          'images': 0,
+          'files': <String>[],
+        };
+        _channelPosted.add(m);
+        _channelPush(m);
+        return null;
+      case 'channelFlow':
+        _channelFlow(obj(args.length > 1 ? args[1] : null));
+        return null;
+      case 'channelTask':
+        final card = _channelCard('${args.length > 1 ? args[1] : ''}');
+        final action = args.length > 2 ? args[2] : null;
+        _channelPush({
+          ...card,
+          'status': action == 'retry' || action == 'continue'
+              ? 'running'
+              : 'stopped',
+          'request': null,
+          'held': false,
+        });
+        return null;
       // 团队（§16.2）：收件箱、改一行、同意 / 拒绝
       case 'teamInbox':
         return {'supported': true, 'items': _inbox};
@@ -666,6 +771,17 @@ class DemoDesktop {
               ? L10n.codexModels
               : L10n.claudeModels,
         };
+    }
+    if (method == 'engine:answer' && id == _channelSession) {
+      final card = _channelCard('ct2');
+      final allow = obj(args.length > 2 ? args[2] : null)['type'] == 'allow';
+      _channelPush({
+        ...card,
+        'status': allow ? 'running' : 'stopped',
+        'request': null,
+        'waitingCount': 0,
+      });
+      return null;
     }
     if (id is! String || !_snaps.containsKey(id)) {
       if (method == 'engine:createSession') return _create(obj(args.first));
@@ -1601,6 +1717,40 @@ abstract final class L10n {
       'summary': '拆成表单、第三方登录、页脚三个组件，改了 5 个文件。',
       'diff': {'added': 142, 'removed': 96},
     },
+    // 流程卡（im-channel-ease §2 C）：拆分交付了等你确认，审查还没开始
+    {
+      'id': 'cf1',
+      'kind': 'flow',
+      'at': 1763435900000,
+      'authorId': 'a1',
+      'text': '登录页拆分和审查',
+      'title': '登录页拆分和审查',
+      'status': 'running',
+      'paused': null,
+      'plannerId': 'a1',
+      'planFailed': null,
+      'steps': [
+        {
+          'id': 'fs1',
+          'title': '拆成三个组件',
+          'memberId': 'a1',
+          'status': 'gated',
+          'gate': true,
+          'question': null,
+          'summary': '拆成表单、第三方登录、页脚三个组件，42 个测试都通过。',
+        },
+        {
+          'id': 'fs2',
+          'title': '审查拆分结果',
+          'memberId': 'a2',
+          'status': 'pending',
+          'gate': false,
+          'question': null,
+          'summary': null,
+        },
+      ],
+      'questions': <Object?>[],
+    },
     {
       'id': 'ct2',
       'kind': 'task',
@@ -1609,7 +1759,51 @@ abstract final class L10n {
       'assigneeId': 'a2',
       'title': '审查拆分结果',
       'status': 'waiting',
-      'sessionId': null,
+      'sessionId': 'demo-ch-review',
+      'request': {
+        'requestId': 'demo-ch-r1',
+        'kind': 'command',
+        'title': '运行命令',
+        'command': 'pnpm test src/pages',
+        'files': <String>[],
+      },
+      'waitingCount': 1,
+    },
+    // 牵头拟好的提案：开工前有一个问题要你答
+    {
+      'id': 'cf2',
+      'kind': 'flow',
+      'at': 1763435950000,
+      'authorId': 'a1',
+      'text': '登录页加「记住我」',
+      'title': '登录页加「记住我」',
+      'status': 'draft',
+      'paused': null,
+      'plannerId': 'a1',
+      'planFailed': null,
+      'steps': [
+        {
+          'id': 'gs1',
+          'title': '表单加勾选框和存储',
+          'memberId': 'a1',
+          'status': 'pending',
+          'gate': false,
+        },
+        {
+          'id': 'gs2',
+          'title': '审查改动',
+          'memberId': 'a2',
+          'status': 'pending',
+          'gate': false,
+        },
+      ],
+      'questions': [
+        {
+          'q': '记住多久？',
+          'options': ['7 天', '30 天'],
+          'answer': null,
+        },
+      ],
     },
   ];
 

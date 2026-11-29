@@ -42,6 +42,98 @@ void main() {
     expect(list.last.id, 'd');
   });
 
+  test('流程卡按钮：有没答的问题先答；答完开工 / 放弃；停下继续 / 停止；拟计划失败没有按钮', () {
+    ChannelEntry f(String status, {List<Object?>? q, Object? failed}) =>
+        ChannelEntry({
+          'id': 'f',
+          'kind': 'flow',
+          'status': status,
+          'steps': [
+            {'id': 's1', 'status': 'pending'},
+          ],
+          'questions': ?q,
+          'planFailed': failed,
+        });
+    expect(
+      flowButtons(
+        f(
+          'draft',
+          q: [
+            {'q': '多久？', 'options': <String>[]},
+          ],
+        ),
+      ),
+      [FlowButton.answers, FlowButton.discard],
+    );
+    expect(
+      flowButtons(
+        f(
+          'draft',
+          q: [
+            {'q': '多久？', 'answer': '7 天'},
+          ],
+        ),
+      ),
+      [FlowButton.start, FlowButton.discard],
+    );
+    expect(flowButtons(f('paused')), [FlowButton.resume, FlowButton.stop]);
+    expect(flowButtons(f('draft', failed: '')), isEmpty);
+    expect(flowButtons(f('done')), isEmpty);
+    expect(flowPauseText('limit', 'time'), '到了时长上限');
+  });
+
+  test('任务卡按钮：在做停止、排队取消、被拦下继续、失败重试（流程里的一步不重试）', () {
+    ChannelEntry t(String status, {bool held = false, bool step = false}) =>
+        ChannelEntry({
+          'id': 't',
+          'kind': 'task',
+          'status': status,
+          'held': held,
+          'flowStep': step,
+        });
+    expect(taskButtons(t('running')), ['stop']);
+    expect(taskButtons(t('queued', held: true)), ['continue', 'cancel']);
+    expect(taskButtons(t('failed')), ['retry']);
+    expect(taskButtons(t('failed', step: true)), isEmpty);
+    expect(taskButtons(t('done')), isEmpty);
+  });
+
+  test('@ 成员：光标前的 @ 才弹，邮箱不弹；选了换成「@名字 」', () {
+    expect(mentionQuery('你好 @Co', 6), (at: 3, query: 'Co'));
+    expect(mentionQuery('@Codex 你好', 9), isNull);
+    expect(mentionQuery('a@b.com', 7), isNull);
+    final members = {
+      'a1': ChannelMember({'id': 'a1', 'kind': 'agent', 'name': 'Codex'}),
+      'me': ChannelMember({'id': 'me', 'kind': 'human', 'name': 'Coco'}),
+    };
+    expect(
+      [
+        for (final m in mentionCandidates(['me', 'a1'], members, 'co')) m.id,
+      ],
+      ['a1'],
+    );
+    expect(insertMention('你好 @Co 吧', 3, 6, 'Codex'), (
+      text: '你好 @Codex  吧',
+      cursor: 10,
+    ));
+  });
+
+  test('频道提醒：只提醒新来或变了的那几类，审批不算；刚连上不算', () {
+    ChannelNeed n(String key, String kind, [String sig = '1']) =>
+        ChannelNeed({'key': key, 'kind': kind, 'sig': sig, 'channelId': 'c1'});
+    expect(channelAlerts(null, [n('a', 'flow')]), isEmpty);
+    final alerts = channelAlerts(
+      [n('a', 'flow')],
+      [
+        n('a', 'flow'),
+        n('b', 'approval'),
+        n('c', 'held'),
+        n('a2', 'flow', '2'),
+      ],
+    );
+    expect([for (final a in alerts) a.key], ['c', 'a2']);
+  });
+
   testWidgets('抽屉 → 频道 → 时间线 → 打开任务的会话', (tester) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 2.75;
@@ -90,12 +182,60 @@ void main() {
     expect(find.text('3'), findsOneWidget);
     await tester.pump(const Duration(seconds: 1));
     await tester.tap(find.text('前端重构'));
-    await until(() => find.text('任务 · 拆分登录页').evaluate().isNotEmpty, '时间线');
-    expect(find.text('完成'), findsOneWidget);
-    expect(find.text('等你确认'), findsOneWidget);
-    expect(find.text('手机上还不能发消息 · 请在电脑上'), findsWidgets);
+    await until(() => find.text('提案 · 登录页加「记住我」').evaluate().isNotEmpty, '时间线');
+    expect(find.text('在 # 前端重构 说点什么，@ 选成员'), findsOneWidget);
+    final timeline = find
+        .descendant(
+          of: find.byType(ListView).last,
+          matching: find.byType(Scrollable),
+        )
+        .first;
+
+    // 本机频道能操作（im-channel-ease §2 C）：提案先回答问题再开工、任务卡允许、交付通过、发言 @ 成员
+    expect(find.text('开工'), findsNothing);
+    await tester.tap(find.text('回答问题'));
+    await until(() => find.text('30 天').evaluate().isNotEmpty, '问题面板');
     await tester.pump(const Duration(seconds: 1));
-    await tester.tap(find.text('打开会话 ›'));
+    await tester.tap(find.text('30 天'));
+    await tester.pump();
+    await tester.tap(find.text('提交回答'));
+    await until(() => find.text('开工').evaluate().isNotEmpty, '答完能开工');
+    await tester.tap(find.text('开工'));
+    await until(() => find.text('开工').evaluate().isEmpty, '开工了');
+
+    await tester.scrollUntilVisible(find.text('允许'), 200, scrollable: timeline);
+    expect(find.text('pnpm test src/pages'), findsOneWidget);
+    await tester.tap(find.text('允许'));
+    await until(() => find.text('允许').evaluate().isEmpty, '允许后卡片变了');
+    expect(find.text('等你确认'), findsNothing);
+    await tester.scrollUntilVisible(find.text('通过'), 200, scrollable: timeline);
+    await tester.tap(find.text('通过'));
+    await until(() => find.text('通过').evaluate().isEmpty, '交付通过了');
+    expect(find.text('    交付了'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).last, '@Co');
+    await tester.pump();
+    await tester.tap(find.text('Codex').last);
+    await tester.pump();
+    TextField input() => tester.widget<TextField>(find.byType(TextField).last);
+    expect(input().controller!.text, '@Codex ');
+    await tester.enterText(find.byType(TextField).last, '@Codex 校验放在表单组件里');
+    await tester.pump();
+    await tester.tap(find.byTooltip('发送'));
+    await until(() => input().controller!.text.isEmpty, '发出去了');
+    await tester.scrollUntilVisible(
+      find.text('@Codex 校验放在表单组件里'),
+      -200,
+      scrollable: timeline,
+    );
+
+    await tester.scrollUntilVisible(
+      find.text('任务 · 拆分登录页'),
+      200,
+      scrollable: timeline,
+    );
+    expect(find.text('完成'), findsOneWidget);
+    await tester.tap(find.text('打开会话 ›').last);
     await until(() => find.text(L10n.title1).evaluate().isNotEmpty, '打开了会话');
 
     await tester.pumpWidget(const SizedBox());

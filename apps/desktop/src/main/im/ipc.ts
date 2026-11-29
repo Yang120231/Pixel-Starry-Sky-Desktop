@@ -14,6 +14,7 @@ import type { ChannelMessage } from '../../shared/types/channels'
 import {
   IM_PLATFORMS,
   type ImChannelState,
+  type ImChatMode,
   type ImPlatform,
   type ImState,
   type ImStatus,
@@ -227,9 +228,14 @@ export function initIm(ctx: AppContext): void {
     if (!ctx.engine) throw new Error('engine not ready')
     return ctx.engine
   }
+  const prefs = (): Values => ({ ...store.get('prefs') })
+  // 「聊天里派的活最多用」（docs/ui/im-channel-ease.md §2 B）：每步问我 / 自动改文件；频道按它判断成员能不能接
+  const chatMode = (): ImChatMode => (prefs().chatMode === 'edits' ? 'edits' : 'ask')
+  ctx.imChatMode = chatMode
   const engine: BridgeEngine = {
-    // 固定询问模式；rememberChoices: false 不改用户以后新建对话的默认设置
-    create: projectId => host().createSession({ projectId, permissionMode: 'ask', rememberChoices: false }),
+    // 按设置那一档；rememberChoices: false 不改用户以后新建对话的默认设置
+    create: projectId => host().createSession({ projectId, permissionMode: chatMode(), rememberChoices: false }),
+    modeOk: mode => mode === 'ask' || mode === 'plan' || (chatMode() === 'edits' && mode === 'edits'),
     record: id => {
       const record = host().record(id)
       return record && !record.archivedAt ? record : null
@@ -242,7 +248,6 @@ export function initIm(ctx: AppContext): void {
         .loaded(id)
         ?.queue.some(q => q.reconnect),
   }
-  const prefs = (): Values => ({ ...store.get('prefs') })
   const projectId = (): string | null => {
     const id = prefs().projectId
     return id && ctx.engine?.projects().some(p => p.id === id) ? id : null
@@ -272,8 +277,13 @@ export function initIm(ctx: AppContext): void {
       access,
       mentions: (id, message) => service.chatMentions(id, message),
       post: async (id, message, clientId) => {
-        const { root } = await service.post(id, { text: message, clientId: `im:${clientId}` }, undefined, platform)
-        return { root: root ?? null }
+        const { root, routed } = await service.post(
+          id,
+          { text: message, clientId: `im:${clientId}` },
+          undefined,
+          platform,
+        )
+        return { root: root ?? null, routed: routed ?? null }
       },
       items: id => service.chatItems(id),
       stopTask: (id, action) => service.taskAction(id, action),
@@ -286,6 +296,7 @@ export function initIm(ctx: AppContext): void {
     projects: (ctx.engine?.projects() ?? []).map(p => ({ id: p.id, name: p.name })),
     target: target(),
     channelId: prefs().channelId ?? null,
+    chatMode: chatMode(),
     targets: targets(),
     channels: IM_PLATFORMS.map(platform => channels[platform].state()),
   })
@@ -356,6 +367,20 @@ export function initIm(ctx: AppContext): void {
       store.set('prefs', { ...prefs(), target: 'channel', channelId })
     } else throw codedError('im.noChannel')
     // 频道页上的「QQ 已连接」跟着变
+    changed()
+    return state()
+  })
+  // 聊天里派的活最多用哪一档（docs/ui/im-channel-ease.md §2 B）；放宽要带 accepted（界面上确认过风险）
+  ipc.handle('im:setChat', (_e, raw: unknown) => {
+    const input = object(raw)
+    const next = { ...prefs() }
+    if (input.chatMode !== undefined) {
+      if (input.chatMode !== 'ask' && input.chatMode !== 'edits') throw codedError('im.missing')
+      if (input.chatMode === 'edits' && chatMode() !== 'edits' && input.accepted !== true)
+        throw codedError('im.notAccepted')
+      next.chatMode = input.chatMode
+    }
+    store.set('prefs', next)
     changed()
     return state()
   })

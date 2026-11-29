@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import '../connection/connections.dart';
+import '../data/channels.dart';
 import '../data/desktop_lists.dart';
 import '../data/notify.dart';
 import '../data/quick_answer.dart';
@@ -97,10 +98,35 @@ class BackgroundWatcher {
         .catchError((Object _) {});
   }
 
+  final _needs = <String, List<ChannelNeed>>{};
+
+  /// 电脑给的本机频道「需要你」（im-channel-ease §2 C）：在后台时，新来的拟好的计划、流程停下、交付等你确认等弹一条，
+  /// 只涉及一个频道时点了打开它
+  void channelNeeds(String device, List<ChannelNeed> needs) {
+    final prev = _needs[device];
+    _needs[device] = needs;
+    if (_foreground) return;
+    final alerts = channelAlerts(prev, needs);
+    if (alerts.isEmpty) return;
+    final ids = {for (final n in alerts) n.channelId};
+    notifier
+        .show(
+          NotifyPayload(
+            NotifyKind.channel,
+            alerts.length > 99 ? 99 : alerts.length,
+            null,
+            channel: ids.length == 1 ? ids.first : null,
+          ),
+          device,
+        )
+        .catchError((Object _) {});
+  }
+
   /// 忘掉的电脑
   void forget(String device) {
     _prev.remove(device);
     _inbox.remove(device);
+    _needs.remove(device);
     _pending.remove(device)?.timer.cancel();
   }
 
@@ -146,12 +172,18 @@ class BackgroundWatcher {
 
     lists.addListener(sync);
     sync();
-    // 电脑说频道变了（收件箱也在里面）：取一次收件箱比较；旧电脑不认就不管
+    // 电脑说频道变了（收件箱也在里面）：取一次收件箱和本机频道的「需要你」比较；旧电脑不认就不管
     _channelEvents?.cancel();
     _channelEvents = connections.events.listen((e) async {
       if (e.channel != 'channels:changed') return;
       final link = connections.link(e.deviceId);
       if (link == null) return;
+      try {
+        final r = obj(await link.call('channelNeeds'));
+        channelNeeds(e.deviceId, [
+          for (final n in objList(r['needs'])) ChannelNeed(n),
+        ]);
+      } catch (_) {}
       try {
         final r = obj(await link.call('teamInbox'));
         if (r['supported'] != true) return;

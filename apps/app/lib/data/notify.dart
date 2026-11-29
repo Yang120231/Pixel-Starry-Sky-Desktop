@@ -7,8 +7,9 @@ import '../i18n/i18n.dart';
 import '../protocol/json.dart';
 import 'tasks.dart';
 
-/// team：团队收件箱里来了「@ 你」「等你同意」「失败」（§16.2，不在 _order 里，单独算）
-enum NotifyKind { waiting, failed, completed, team }
+/// team：团队收件箱里来了「@ 你」「等你同意」「失败」（§16.2，不在 _order 里，单独算）；
+/// channel：本机频道里有事等你（拟好的计划、流程停下、交付等你确认，docs/ui/im-channel-ease.md §2 C）
+enum NotifyKind { waiting, failed, completed, team, channel }
 
 /// 几种同时有时取最要紧的
 const _order = [NotifyKind.waiting, NotifyKind.failed, NotifyKind.completed];
@@ -52,16 +53,25 @@ void mergeNotify(NotifySessions into, NotifySessions add) {
 
 /// 一条提醒：最要紧的那种、涉及几个会话、只涉及一个时是哪个
 class NotifyPayload {
-  const NotifyPayload(this.kind, this.count, this.session, {this.approval});
+  const NotifyPayload(
+    this.kind,
+    this.count,
+    this.session, {
+    this.approval,
+    this.channel,
+  });
   final NotifyKind kind;
   final int count;
   final String? session;
+
+  /// channel 提醒只涉及一个频道时：点了打开这个频道
+  final String? channel;
 
   /// 只有一个会话在等、等的是普通权限审批时：通知上直接「允许 / 拒绝」（§15.7）
   final QuickApproval? approval;
 
   NotifyPayload withApproval(QuickApproval? a) =>
-      NotifyPayload(kind, count, session, approval: a);
+      NotifyPayload(kind, count, session, approval: a, channel: channel);
 }
 
 /// 通知上能直接处理的审批：哪一条、做什么（标题、命令）、哪个会话
@@ -135,6 +145,10 @@ String notifyText(NotifyKind kind, int n) => switch (kind) {
     '团队里有 $n 件事找你',
     n == 1 ? '1 team update needs you' : '$n team updates need you',
   ),
+  NotifyKind.channel => L(
+    '频道里有 $n 件事等你',
+    n == 1 ? '1 channel item needs you' : '$n channel items need you',
+  ),
 };
 
 /// 点通知去哪：哪台电脑、哪个会话（涉及多个时没有）、是不是「等你处理」
@@ -145,10 +159,14 @@ class NotifyTarget {
     this.waiting = false,
     this.request,
     this.inbox = false,
+    this.channel,
   });
   final String device;
   final String? session;
   final bool waiting;
+
+  /// 频道里等你的事（im-channel-ease §2 C）：点了打开频道列表，只涉及一个频道时直接打开它（频道 id，可能是空串）
+  final String? channel;
 
   /// 团队收件箱的提醒（§16.2）：点了打开收件箱
   final bool inbox;
@@ -162,6 +180,7 @@ class NotifyTarget {
     'waiting': waiting,
     'request': ?request,
     if (inbox) 'inbox': true,
+    'channel': ?channel,
   });
 
   static final _id = RegExp(r'^[A-Za-z0-9_.:~-]{1,128}$');
@@ -181,12 +200,16 @@ class NotifyTarget {
     if (device is! String || !_id.hasMatch(device)) return null;
     final session = v['session'];
     final request = v['request'];
+    final channel = v['channel'];
     return NotifyTarget(
       device: device,
       session: session is String && _id.hasMatch(session) ? session : null,
       waiting: v['waiting'] == true,
       request: request is String && _id.hasMatch(request) ? request : null,
       inbox: v['inbox'] == true,
+      channel: channel is String && (channel.isEmpty || _id.hasMatch(channel))
+          ? channel
+          : null,
     );
   }
 }

@@ -38,6 +38,11 @@ export interface AppContext {
   /** 协作频道服务（channels/ipc.ts 的 initChannels）：消息通道发进频道、跟进卡片时用；比 initIm 晚就绪 */
   channels: Channels | null
   /**
+   * 消息通道「聊天里派的活最多用」哪一档（im/ipc.ts 的 initIm，docs/ui/im-channel-ease.md §2 B）：
+   * 频道按它判断成员能不能从聊天派活
+   */
+  imChatMode: (() => 'ask' | 'edits') | null
+  /**
    * 不经过窗口调用引擎操作表（engine/ipc.ts 的 initEngine）：和窗口的调用走同一层路由（含 SSH 机器），
    * owner 是搜索 / 产物扫描的分桶。手机端（main/mobile/）用它
    */
@@ -70,6 +75,7 @@ export function createAppContext(): AppContext {
     dispatchIssue: null,
     channelTools: null,
     channels: null,
+    imChatMode: null,
     engineCall: null,
     toolOps: new Map(),
     feedback: null,

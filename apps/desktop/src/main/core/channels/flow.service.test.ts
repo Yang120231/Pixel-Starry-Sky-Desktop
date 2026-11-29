@@ -536,6 +536,46 @@ describe('流程第二批（docs/ui/channels-pipeline.md §6）', () => {
     expect(g.flow?.paused).toMatchObject({ reason: 'limit', limit: 'time' })
   })
 
+  it('护栏的时长不算等你确认权限的时间（docs/ui/im-channel-ease.md §2 A）', async () => {
+    const { c, a, ch } = await setup()
+    const { messageId } = await c.flowAction(ch, {
+      type: 'create',
+      title: '等审批',
+      limits: { rounds: null, minutes: 120 },
+      steps: [{ id: 's1', title: '跑测试', memberId: a, deps: [], kind: 'work' }],
+    })
+    await c.flowAction(ch, { type: 'start', messageId })
+    await settle()
+    const s1 = sessionOf(c, ch, 's1')
+    const id = lastTo(s1).clientMessageId
+    c.hostEvent(
+      ev(s1, {
+        type: 'item_completed',
+        item: { kind: 'user', id, text: '', createdAt: 0, turnId: 'turn-' + id },
+      } as unknown as EngineEvent),
+    )
+    c.hostEvent(
+      ev(s1, {
+        type: 'approval_request',
+        request: { requestId: 'r1', itemId: null, kind: 'command', title: 't', command: 'pnpm test', alwaysScopes: [] },
+      } as unknown as EngineEvent),
+    )
+    await settle()
+    // 等你确认了 3 个小时：巡检不停
+    now += 180 * 60_000
+    await c.checkAlerts()
+    expect(flowOf(c, ch).status).toBe('running')
+    // 答了之后计时起点往后挪这么久：再过 1 小时还没到上限，再过 1 小时多才到
+    c.hostEvent(ev(s1, { type: 'approval_resolved', requestId: 'r1' }))
+    await settle()
+    now += 60 * 60_000
+    await c.checkAlerts()
+    expect(flowOf(c, ch).status).toBe('running')
+    now += 61 * 60_000
+    await c.checkAlerts()
+    expect(flowOf(c, ch)).toMatchObject({ status: 'paused', paused: { reason: 'limit', limit: 'time' } })
+  })
+
   it('并行的步骤各用一个副本；汇总在主目录合并，主目录有改动时先停下；做完删副本；交付的文件规整成相对路径', async () => {
     let dirty = false
     const created: { name: string; branch: string; base: string }[] = []

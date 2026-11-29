@@ -158,6 +158,7 @@ export async function initChannels(ctx: AppContext): Promise<void> {
     },
     fitImage,
     defaultMode: engine => ctx.engine?.engineDefaults(engine).permissionMode,
+    chatMode: () => ctx.imChatMode?.() ?? 'ask',
     // 产出检查走项目工具的操作表，和窗口一样按会话路由到所在的机器（docs/ui/channels-collab-v2.md §8）
     runChecks: async (sessionId, files) => {
       const op = ctx.toolOps.get('projectTools:runChecks')

@@ -365,6 +365,8 @@ export interface ChannelsDeps {
   memberModels?: (member: AgentConfig) => Promise<string[] | null>
   /** 新会话的默认权限模式（本机）：成员没单独设时，聊天派活按它判断（消息通道） */
   defaultMode?: (engine: EngineId) => PermissionMode | undefined
+  /** 消息通道「聊天里派的活最多用」：edits 时自动改文件的成员也能从聊天派活（docs/ui/im-channel-ease.md §2 B）；没接时只认询问、计划 */
+  chatMode?: () => 'ask' | 'edits'
   /** 频道没设 planFirst 时的默认：@ 一个 AI 派新活先出计划（默认开；测试里关掉沿用直接派活） */
   planFirst?: boolean
   /** 产出检查（docs/ui/channels-collab-v2.md §8）：在会话的工作目录跑；项目关了频道检查时返回 null */
@@ -528,6 +530,8 @@ export class Channels {
   /** 主动提醒（§6）：每项活最近一次有动静的时间、开始等你回答的时间（只在内存里，重启后重新算） */
   private readonly seen = new Map<string, number>()
   private readonly waitingSince = new Map<string, { request: string; at: number }>()
+  /** 流程里的一步开始等你确认权限的时间（任务卡 id → 时间）：等完把流程护栏的计时起点往后挪（docs/ui/im-channel-ease.md §2 A） */
+  private readonly flowWaits = new Map<string, number>()
   private alertTimer: ReturnType<typeof setInterval> | null = null
   /** 上次会话事件里的会话 id（排好序拼起来）：增删了才重算「需要你」 */
   private sessionIds = ''
@@ -1522,7 +1526,13 @@ export class Channels {
     only?: string,
     /** 消息通道发进来的：不放在 PostInput 里，窗口传不了 */
     via?: ChannelChatOrigin['via'],
-  ): Promise<{ message: ChannelTextMessage; tasks: string[]; root?: string | null }> {
+  ): Promise<{
+    message: ChannelTextMessage
+    tasks: string[]
+    root?: string | null
+    /** 聊天里没 @ 谁、接着这条聊天上一次派的活时：交给了谁（docs/ui/im-channel-ease.md §2 A） */
+    routed?: { memberId: string; title: string } | null
+  }> {
     if (this.isTeam(channelId)) return this.postTeam(channelId, input)
     const c = this.writable(channelId)
     const text = typeof input?.text === 'string' ? input.text.trim() : ''
@@ -1559,15 +1569,21 @@ export class Channels {
     const agents = (message.mentions ?? []).filter(id => this.member(id))
     // 讨论串里：@ 同一个成员 = 追加要求，不 @ 只是留言（docs/ui/channels-collab-v2.md §3）；引用卡片照旧，不 @ 也算追加要求。
     // 卡片在等你决定时（§3.1），串里不 @ 的话就是回答，也交给负责人；已合并回去的卡照旧只算留言
-    const target = this.replyTask(channelId, threadId ?? replyToId)
+    const replied = this.replyTask(channelId, threadId ?? replyToId)
     const answering =
-      !!target &&
+      !!replied &&
       !!threadId &&
       !agents.length &&
-      !this.landLocked(target) &&
-      awaitsDecision(this.store.messages.get(channelId) ?? [], target, SELF_ID)
-    const following =
-      !!target && (!threadId || agents.length > 0 || answering) && agents.every(id => id === target.assigneeId)
+      !this.landLocked(replied) &&
+      awaitsDecision(this.store.messages.get(channelId) ?? [], replied, SELF_ID)
+    const followReply =
+      !!replied && (!threadId || agents.length > 0 || answering) && agents.every(id => id === replied.assigneeId)
+    // 聊天里不 @ 谁、不是回卡片、不是补充提案：接着这条聊天上一次派的活（docs/ui/im-channel-ease.md §2 A）
+    const refining = !followReply && !agents.length ? this.refineTarget(c, message) : null
+    const chatLast =
+      via && !replied && !refining && !agents.length && !text.startsWith('/') ? this.chatLastTask(c, via) : null
+    const target = replied ?? chatLast
+    const following = followReply || !!chatLast
     // 合并中、已合并的卡不能再追加：写进频道之前拦下
     if (target && following && this.landLocked(target)) throw new Error('这张卡已经合并回去了，不能再追加')
     if (images.length || files.length) {
@@ -1579,7 +1595,7 @@ export class Channels {
       }
     }
     // 不派给任何人的话：是不是对最近那份提案的补充（refineTarget），是就在气泡下写「已补充到」
-    const refineTo = !(target && following) && !agents.length ? this.refineTarget(c, message) : null
+    const refineTo = chatLast ? null : refining
     if (refineTo) message.refined = { messageId: refineTo.id, title: refineTo.flow.title.slice(0, 80) }
     if (target && following && this.member(target.assigneeId)) {
       // 「已交给」（§3.1）：成员还在做这一轮时追加进这一轮，做完了开下一轮（和 followUp / nextRound 一致）
@@ -1607,6 +1623,7 @@ export class Channels {
     // 没派给任何人的需求：交给牵头成员（docs/ui/channels-pipeline.md §8.3）
     // 有份提案在商量：不带 @ 的话（或回复提案卡）交给拆它的成员接着改，不另开、不派活
     let root: string | null = tasks.length || planning ? id : null
+    const routed = chatLast ? { memberId: chatLast.assigneeId, title: chatLast.title } : null
     if (!tasks.length && !planning) {
       // 写盘期间提案可能开工、丢弃或换了拟计划的人：按最新那份核对，不成了就撤掉「已补充到」，照常交给牵头
       const draft = refineTo ? this.flowMessage(channelId, refineTo.id) : null
@@ -1625,10 +1642,32 @@ export class Channels {
       }
     }
     this.changed()
-    return { message, tasks, root }
+    return { message, tasks, root, routed }
   }
 
   // ---- 消息通道（docs/ui/one-click-connectors.md「配合频道」） ----
+
+  /**
+   * 这条聊天上一次派的活（最近 50 条消息里最新的一张聊天来的任务卡）：不 @ 谁时接着交给它。
+   * 最新的是流程里的一步（不能单独追加），或那张卡不能再追加（成员不在、聊天派不了、已合并、副本删了）就没有，
+   * 不再往前找更早的卡（交给牵头）
+   */
+  private chatLastTask(c: StoredChannel, via: ChannelChatOrigin['via']): ChannelTask | null {
+    const list = this.store.messages.get(c.id) ?? []
+    for (let i = list.length - 1; i >= Math.max(0, list.length - 50); i--) {
+      const m = list[i]
+      if (m.kind !== 'task' || m.chat?.via !== via) continue
+      const ok =
+        !m.flow &&
+        c.memberIds.includes(m.assigneeId) &&
+        !!this.member(m.assigneeId) &&
+        this.chatAccess(m.assigneeId).allowed &&
+        !this.landLocked(m) &&
+        !m.copyRemoved
+      return ok ? m : null
+    }
+    return null
+  }
 
   /**
    * 成员能不能接聊天派的活：要确认的操作才能回到聊天，所以只认询问、计划模式。
@@ -1641,7 +1680,9 @@ export class Channels {
     const local = m.machineId === 'local'
     const session = m.sharedSessionId ? this.deps.sessions().find(s => s.record.id === m.sharedSessionId) : undefined
     const own = m.settings.permissionMode ?? (local ? this.deps.defaultMode?.(m.engine) : undefined)
-    const safe = (mode: PermissionMode | undefined): boolean => mode === 'ask' || mode === 'plan'
+    const edits = this.deps.chatMode?.() === 'edits'
+    const safe = (mode: PermissionMode | undefined): boolean =>
+      mode === 'ask' || mode === 'plan' || (edits && mode === 'edits')
     return { name: m.name, allowed: safe(own) && (!session || safe(session.record.permissionMode)), local }
   }
 
@@ -1664,6 +1705,11 @@ export class Channels {
 
   chatItems(channelId: string): readonly ChannelMessage[] {
     return this.store.messages.get(channelId) ?? []
+  }
+
+  /** 任务卡在哪个频道（手机操作任务卡前核对，docs/ui/im-channel-ease.md §2 C）；没有这张卡时 null */
+  taskChannel(taskId: string): string | null {
+    return this.store.task(taskId)?.channelId ?? null
   }
 
   // -------------------------------------------------------------------------
@@ -4846,6 +4892,23 @@ export class Channels {
     this.pushMessage(note)
   }
 
+  /**
+   * 等你确认权限的时间不算进流程护栏的时长（docs/ui/im-channel-ease.md §2 A，和人工关卡、回答问题一样）：
+   * 一步开始等时记下，等完（答了、这一轮结束）把计时起点往后挪这么久
+   */
+  private flowWaitClock(run: TaskRun, before: number): void {
+    const waiting = run.requests.length > 0
+    if (waiting && !before) this.flowWaits.set(run.taskId, this.now())
+    if (waiting || !before) return
+    const start = this.flowWaits.get(run.taskId)
+    this.flowWaits.delete(run.taskId)
+    if (start === undefined || !run.flow) return
+    const waited = this.now() - start
+    this.updateFlow(run.channelId, run.flow.messageId, f =>
+      f.status === 'running' && f.since ? { ...f, since: { ...f.since, at: f.since.at + waited } } : f,
+    )
+  }
+
   /** 等别人回答太久（巡检）：流程停下等你 */
   private askTimeouts(c: StoredChannel, now: number): void {
     for (const m of [...(this.store.messages.get(c.id) ?? [])]) {
@@ -4853,7 +4916,11 @@ export class Channels {
       // 护栏的时长（第 13 项）：一分钟查一次
       // 只在有步骤在做时查：只剩等你确认的步骤时，等你的时间不算
       const askingYou = (s: FlowStep) => !!s.taskId && this.store.runs.get(s.taskId)?.ask?.to === SELF_ID
-      const active = m.flow.steps.find(s => s.status === 'running' || (s.status === 'asking' && !askingYou(s)))
+      // 在等你确认权限的步骤也不算在做（等完计时起点会往后挪，flowWaitClock）
+      const approving = (s: FlowStep) => !!s.taskId && !!this.store.runs.get(s.taskId)?.requests.length
+      const active = m.flow.steps.find(
+        s => (s.status === 'running' && !approving(s)) || (s.status === 'asking' && !askingYou(s)),
+      )
       if (active && this.overLimit(c.id, m.id, active.id)) continue
       const late = m.flow.steps.find(s => {
         // 问你的不算超时：等你的时间不算进护栏
@@ -5147,7 +5214,9 @@ export class Channels {
   private leadTakes(c: StoredChannel, m: ChannelTextMessage): boolean {
     const text = m.text.trim()
     if (!c.lead || !this.flowMemberCheck(c)(c.lead)?.local) return false
-    return !(m.mentions?.length || m.threadId || m.replyToId || text.length < LEAD_MIN_CHARS || text.startsWith('/'))
+    // 聊天发来的不要字数下限：手机上常常就回一句「继续」「再改一下」（docs/ui/im-channel-ease.md §2 A）
+    const short = text.length < LEAD_MIN_CHARS && !m.chat
+    return !(m.mentions?.length || m.threadId || m.replyToId || short || text.startsWith('/'))
   }
 
   /**
@@ -6618,9 +6687,11 @@ export class Channels {
               .catch(e => this.deps.log?.('执行机自动拒绝权限请求失败', e))
             continue
           }
+          const before = run.requests.length
           this.apply(run, trackEvent(run, event.event, this.now()))
           const latest = this.store.runs.get(run.taskId)
           if (latest && !latest.team) this.conflictCheck(latest, event)
+          if (latest?.flow) this.flowWaitClock(latest, before)
         }
     } else if (event.kind === 'sessions') this.sessionsChanged(event.sessions)
     else if (event.kind === 'projects') this.changed()

@@ -1,4 +1,4 @@
-import type { ImConnectInput, ImPlatform, ImState, ImTarget } from '../shared/types/im'
+import type { ImChatInput, ImConnectInput, ImPlatform, ImState, ImTarget } from '../shared/types/im'
 
 /** 设置 › 消息通道（docs/ui/one-click-connectors.md） */
 export interface ImBridgeApi {
@@ -12,5 +12,7 @@ export interface ImBridgeApi {
   unbind(platform: ImPlatform): Promise<ImState>
   setProject(projectId: string): Promise<ImState>
   setTarget(target: ImTarget, channelId: string | null): Promise<ImState>
+  /** 聊天里派的活最多用哪一档（docs/ui/im-channel-ease.md §2 B） */
+  setChat(input: ImChatInput): Promise<ImState>
   onChange(callback: (state: ImState) => void): () => void
 }

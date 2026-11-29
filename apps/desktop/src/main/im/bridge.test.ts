@@ -362,3 +362,76 @@ describe('splitReply', () => {
     expect(chunks[0].length % 2).toBe(0)
   })
 })
+
+describe('少打字（docs/ui/im-channel-ease.md §2 A）', () => {
+  it('只有一件等你时「好」「拒绝」不用编号；两件时列出编号、不乱答', async () => {
+    const s = setup()
+    await withSession(s)
+    await s.event({ type: 'approval_request', request: command })
+    await s.from(ME, '好')
+    expect(s.engine.answer).toHaveBeenCalledWith('s1', 'req1', { type: 'allow' })
+    await s.event({ type: 'approval_request', request: { ...command, requestId: 'req2' } })
+    await s.event({ type: 'approval_request', request: { ...command, requestId: 'req3' } })
+    s.sent.length = 0
+    await s.from(ME, '同意')
+    expect(s.engine.answer).toHaveBeenCalledTimes(1)
+    expect(s.sent.join('\n')).toContain('im.chat.which')
+    await s.from(ME, '拒绝 3')
+    expect(s.engine.answer).toHaveBeenLastCalledWith('s1', 'req3', { type: 'deny' })
+  })
+
+  it('没有等你的事时「好」当普通消息发给 AI', async () => {
+    const s = setup()
+    await withSession(s)
+    await s.from(ME, '好')
+    expect(s.engine.send).toHaveBeenLastCalledWith('s1', '好')
+  })
+
+  it('「同意全部」只批现在等着的审批（问题不算），之后的照样问', async () => {
+    const s = setup()
+    await withSession(s)
+    await s.event({ type: 'approval_request', request: command })
+    await s.event({ type: 'approval_request', request: { ...command, requestId: 'req2' } })
+    await s.event({
+      type: 'approval_request',
+      request: {
+        ...command,
+        requestId: 'q1',
+        kind: 'question',
+        questions: [{ question: '哪个？', header: '', multiSelect: false, options: [{ label: 'A', description: '' }] }],
+      } as ApprovalRequest,
+    })
+    s.sent.length = 0
+    await s.from(ME, '同意全部')
+    expect(s.engine.answer).toHaveBeenCalledTimes(2)
+    expect(s.sent).toContain('im.chat.allowedAll:{"n":2}')
+    // 剩下的问题：只有它一件时「回答 1」不用编号
+    await s.from(ME, '回答 1')
+    expect(s.engine.answer).toHaveBeenLastCalledWith('s1', 'q1', { type: 'answer', answers: { '哪个？': 'A' } })
+    await s.from(ME, '全部同意')
+    expect(s.sent.at(-1)).toBe('im.chat.nothingWaiting')
+  })
+
+  it('命令不带 / 也认；「帮助」列出能回的话', async () => {
+    const s = setup()
+    await withSession(s)
+    await s.from(ME, '状态')
+    expect(s.sent.at(-1)).toContain('im.chat.status')
+    await s.from(ME, '帮助')
+    expect(s.sent.at(-1)).toBe('im.chat.helpSession')
+    expect(s.engine.send).toHaveBeenCalledTimes(1)
+  })
+
+  it('对话模式按设置：自动改文件的对话允许接着发，完全放行的不行', async () => {
+    const s = setup({ mode: 'edits' })
+    await s.from(ME, '开始')
+    expect(s.sent).toContain('im.chat.modeChanged')
+    const t = setup({ mode: 'edits' })
+    Object.assign(t.engine, { modeOk: (m: string) => m === 'ask' || m === 'edits' })
+    await t.from(ME, '开始')
+    expect(t.engine.send).toHaveBeenCalledWith('s1', '开始')
+    t.box.mode = 'full'
+    await t.from(ME, '再来')
+    expect(t.sent.at(-1)).toBe('im.chat.modeChanged')
+  })
+})

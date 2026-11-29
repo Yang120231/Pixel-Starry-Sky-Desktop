@@ -39,6 +39,8 @@ export interface BridgeEngine {
   record(id: string): SessionRecord | null
   send(id: string, text: string): Promise<unknown>
   answer(id: string, requestId: string, decision: ApprovalDecision): Promise<unknown> | unknown
+  /** 这个对话的模式能不能从聊天接着发（按设置「聊天里派的活最多用」）；没给时只认询问、计划 */
+  modeOk?(mode: SessionRecord['permissionMode']): boolean
   interrupt(id: string): Promise<unknown>
   /** 断线后还会自动重连接着做：这时的失败不算结束 */
   reconnecting(id: string): boolean
@@ -89,6 +91,10 @@ interface Pending {
 }
 
 const cut = (text: string, max: number): string => (text.length > max ? text.slice(0, max) + '…' : text)
+
+/** 不带编号的同意 / 拒绝（只有一件在等时才这样认，docs/ui/im-channel-ease.md §2 A） */
+const BARE_YES = /^(同意|允许|好|好的|可以|行|ok|okay|yes|y|allow)[!！。.]*$/i
+const BARE_NO = /^(拒绝|不行|不要|不同意|no|n|deny)[!！。.]*$/i
 
 /** 切成不超过 maxChars 的几段，优先在换行处切；放不下的丢掉，结尾写上 note（完整内容在电脑上） */
 export function splitReply(text: string, maxChars: number, note: string): string[] {
@@ -260,7 +266,9 @@ export class ImBridge {
 
     const channel = this.d.channelTarget()
     if (!text) return this.enqueue(this.d.say('im.chat.textOnly'))
-    if (/^\/(新对话|new)$/i.test(text)) {
+    // 命令不带「/」也认，编号能省就省（docs/ui/im-channel-ease.md §2 A）
+    if (/^\/?(帮助|help|\?|？)$/i.test(text)) return this.help(channel)
+    if (/^\/?(新对话|new)$/i.test(text)) {
       if (channel !== null) {
         const name = this.d.channels()?.info(channel)?.name
         return this.enqueue(name ? this.d.say('im.chat.inChannel', { channel: name }) : this.d.say('im.chat.noChannel'))
@@ -269,13 +277,94 @@ export class ImBridge {
       this.endTurn()
       return this.enqueue(this.d.say('im.chat.newSession'))
     }
-    if (/^\/(停止|stop)$/i.test(text)) return channel !== null ? this.route.stop() : this.stop()
-    if (/^\/(状态|status)$/i.test(text)) return channel !== null ? this.route.status() : this.status()
-    const decide = /^(同意|拒绝|allow|deny)\s*#?(\d+)$/i.exec(text)
-    if (decide) return this.decide(Number(decide[2]), /^(同意|allow)$/i.test(decide[1]))
-    const answer = /^(?:回答|answer)\s*#?(\d+)\s+(.+)$/is.exec(text)
-    if (answer) return this.answer(Number(answer[1]), answer[2])
+    if (/^\/?(停止|stop)$/i.test(text)) return channel !== null ? this.route.stop() : this.stop()
+    if (/^\/?(状态|status)$/i.test(text)) return channel !== null ? this.route.status() : this.status()
+    // 「继续」：有停下的流程、被拦下的接力就接着做；没有就当普通消息发出去
+    if (channel !== null && /^\/?(继续|continue)$/i.test(text) && (await this.route.resume())) return
+    if (/^(同意全部|全部同意|都同意|全部允许|allow\s+all)$/i.test(text)) return this.allowAll()
+    const decide = /^(同意|允许|拒绝|allow|deny)\s*#?(\d+)$/i.exec(text)
+    if (decide) return this.decide(Number(decide[2]), /^(同意|允许|allow)$/i.test(decide[1]))
+    const bare = BARE_YES.test(text) ? true : BARE_NO.test(text) ? false : null
+    if (bare !== null && (await this.decideOnly(bare, channel))) return
+    const pass = /^(通过|approve)\s*#?(\d+)?$/i.exec(text)
+    if (channel !== null && pass && (await this.route.gate(pass[2] ? Number(pass[2]) : null, true))) return
+    const back = /^(打回|reject)\s*#?(\d+)?(?:\s+(.+))?$/is.exec(text)
+    if (channel !== null && back && (await this.route.gate(back[2] ? Number(back[2]) : null, false, back[3] ?? '')))
+      return
+    const answer = /^(?:回答|answer)\s*#?(\d+)?\s+(.+)$/is.exec(text)
+    if (answer) {
+      const n = answer[1] ? Number(answer[1]) : this.onlyQuestion(channel)
+      if (n !== null) return this.answer(n, answer[2])
+    }
+    // 只有一个在问你的问题（流程里一步问你）：直接回的话就是答案；@ 了成员、斜杠命令照常发
+    const free =
+      channel !== null && !text.startsWith('/') && !this.d.channels()?.mentions(channel, text).length
+        ? this.onlyFreeQuestion(channel)
+        : null
+    if (free !== null) {
+      await this.answer(free, text)
+      return this.enqueue(this.d.say('im.chat.answeredAs', { n: free }))
+    }
     return channel !== null ? this.route.send(channel, text.slice(0, USER_TEXT_MAX), m.id) : this.forward(text)
+  }
+
+  private help(channel: string | null): Promise<void> {
+    const name = channel ? this.d.channels()?.info(channel)?.name : null
+    return this.enqueue(
+      channel !== null && name ? this.d.say('im.chat.help', { channel: name }) : this.d.say('im.chat.helpSession'),
+    )
+  }
+
+  /**
+   * 现在等你的：桥接里的审批 / 问题，加上频道流程上的编号（计划、问题、一步在问你、交付等你确认）。
+   * 流程上的只在频道模式算：切回直接对话后留着的旧编号不让「好」顺手开工
+   */
+  private waiting(channel: string | null): { n: number; kind: string; label?: string }[] {
+    return [
+      ...[...this.pending].map(([n, p]) => ({
+        n,
+        kind: p.request.kind === 'question' ? 'question' : 'approval',
+        label: p.request.title,
+      })),
+      ...(channel !== null ? this.route.open() : []),
+    ].sort((a, b) => a.n - b.n)
+  }
+
+  /** 不带编号的「同意 / 拒绝」：只有一件能这样答的（审批、计划、交付）就是它；几件时列出编号；没有返回 false（当普通消息） */
+  private async decideOnly(allow: boolean, channel: string | null): Promise<boolean> {
+    const items = this.waiting(channel).filter(i => i.kind === 'approval' || i.kind === 'plan' || i.kind === 'gate')
+    if (!items.length) return false
+    if (items.length > 1) {
+      await this.route.which(items)
+      return true
+    }
+    await this.decide(items[0].n, allow)
+    return true
+  }
+
+  /** 「回答 内容」不带编号：只有一个问题时是它 */
+  private onlyQuestion(channel: string | null): number | null {
+    const qs = this.waiting(channel).filter(i => i.kind === 'question' || i.kind === 'questions' || i.kind === 'step')
+    return qs.length === 1 ? qs[0].n : null
+  }
+
+  /** 等你的只有一件、是一步在问你（自由回答）：直接回的话就是答案 */
+  private onlyFreeQuestion(channel: string | null): number | null {
+    const all = this.waiting(channel)
+    return all.length === 1 && all[0].kind === 'step' ? all[0].n : null
+  }
+
+  /** 「同意全部」：现在等着的审批都同意（不是以后都放行，问题、计划不算） */
+  private async allowAll(): Promise<void> {
+    const list = [...this.pending].filter(
+      ([, p]) => p.request.kind !== 'question' && p.request.canAllow !== false && p.request.formSchema === undefined,
+    )
+    if (!list.length) return this.enqueue(this.d.say('im.chat.nothingWaiting'))
+    for (const [n, p] of list) {
+      this.pending.delete(n)
+      await this.settle(p, n, { type: 'allow' })
+    }
+    return this.enqueue(this.d.say('im.chat.allowedAll', { n: list.length }))
   }
 
   private async stop(): Promise<void> {
@@ -295,7 +384,7 @@ export class ImBridge {
     )
   }
 
-  /** 发给 AI：固定询问模式，电脑上改成别的模式就不接着发 */
+  /** 发给 AI：按设置那一档开对话，电脑上改成更宽的模式就不接着发 */
   private async forward(text: string): Promise<void> {
     let { sessionId } = this.d.memory()
     let record = sessionId ? this.d.engine.record(sessionId) : null
@@ -310,8 +399,8 @@ export class ImBridge {
       sessionId = record.id
       this.d.save({ sessionId })
     }
-    if (record.permissionMode !== 'ask' && record.permissionMode !== 'plan')
-      return this.enqueue(this.d.say('im.chat.modeChanged'))
+    const modeOk = this.d.engine.modeOk ?? (mode => mode === 'ask' || mode === 'plan')
+    if (!modeOk(record.permissionMode)) return this.enqueue(this.d.say('im.chat.modeChanged'))
     try {
       await this.d.engine.send(record.id, text.slice(0, USER_TEXT_MAX))
     } catch (e) {

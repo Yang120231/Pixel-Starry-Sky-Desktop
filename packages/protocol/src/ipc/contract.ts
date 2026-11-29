@@ -803,6 +803,7 @@ export const IPC_CONTRACT = {
   'im:forget': { kind: 'invoke', route: 'local', trust: 'sender' },
   'im:pairCancel': { kind: 'invoke', route: 'local', trust: 'sender' },
   'im:pairStart': { kind: 'invoke', route: 'local', trust: 'sender' },
+  'im:setChat': { kind: 'invoke', route: 'local', trust: 'sender' },
   'im:setProject': { kind: 'invoke', route: 'local', trust: 'sender' },
   'im:setTarget': { kind: 'invoke', route: 'local', trust: 'sender' },
   'im:state': { kind: 'invoke', route: 'local', trust: 'sender' },

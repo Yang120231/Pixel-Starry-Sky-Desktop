@@ -909,6 +909,176 @@ describe('MobileGateway calls', () => {
     await expect((await paired(none)).call('channels')).rejects.toThrow('MOBILE_UNSUPPORTED')
   })
 
+  it('local channels: post, flow and task actions from the phone (im-channel-ease §2 C)', async () => {
+    const calls: unknown[][] = []
+    const flow = {
+      id: 'f1',
+      channelId: 'c1',
+      at: 2,
+      kind: 'message',
+      authorId: 'a1',
+      text: '',
+      flow: {
+        title: '拆分登录页',
+        status: 'running',
+        maxRejects: 2,
+        paused: null,
+        steps: [
+          {
+            id: 's1',
+            title: '拆组件',
+            memberId: 'a1',
+            deps: [],
+            kind: 'work',
+            taskId: 't1',
+            status: 'running',
+            rejects: 0,
+          },
+          {
+            id: 's2',
+            title: '审查',
+            memberId: 'a1',
+            deps: ['s1'],
+            kind: 'review',
+            taskId: 't2',
+            status: 'gated',
+            rejects: 0,
+            gate: true,
+            result: { summary: '没问题', files: [] },
+          },
+        ],
+        questions: [{ q: '校验放哪？', options: ['表单', '页面'] }],
+      },
+    }
+    const task = {
+      id: 't1',
+      channelId: 'c1',
+      at: 3,
+      kind: 'task',
+      authorId: 'me',
+      assigneeId: 'a1',
+      title: '拆组件',
+      status: 'waiting',
+      sessionId: 's9',
+      flow: { messageId: 'f1', stepId: 's1' },
+      request: {
+        requestId: 'r1',
+        itemId: null,
+        kind: 'command',
+        title: '运行命令',
+        command: 'pnpm test',
+        alwaysScopes: [],
+      },
+      waitingCount: 2,
+    }
+    const channels = {
+      state: () =>
+        ({
+          self: { id: 'me' },
+          channels: [
+            { id: 'c1', name: '前端', topic: null, scope: 'local', memberIds: ['me', 'a1'], unread: 0, createdAt: 1 },
+            {
+              id: 'old',
+              name: '旧',
+              topic: null,
+              scope: 'local',
+              memberIds: [],
+              unread: 0,
+              createdAt: 1,
+              archivedAt: 5,
+            },
+            { id: 'tc', name: '团队', topic: null, scope: 'team', memberIds: [], unread: 0, createdAt: 1 },
+          ],
+          members: [{ id: 'me', kind: 'human', name: '我', you: true }],
+          needs: [
+            { key: 'n1', kind: 'flow', pause: 'gate', sig: 'x', channelId: 'c1', at: 4, memberId: 'a1', text: '审查' },
+            { key: 'n2', kind: 'flow', pause: null, sig: 'y', channelId: 'tc', at: 4, memberId: null, text: '团队的' },
+          ],
+        }) as never,
+      page: async () => ({ messages: [flow, task] as never[], more: false }),
+      attachments: () => ({ images: [], files: [] }) as never,
+      post: async (...a: unknown[]) => void calls.push(['post', ...a]),
+      flowAction: async (...a: unknown[]) => void calls.push(['flow', ...a]),
+      taskAction: async (...a: unknown[]) => void calls.push(['task', ...a]),
+      taskChannel: (id: string) => (id === 't1' ? 'c1' : null),
+    }
+    const t = setup({
+      local: { defaultEngine: () => 'codex', search: async () => ({}) as never, channels: () => channels },
+    })
+    gateways.push(t.gateway)
+    const p = await paired(t)
+    const page = (await p.call('channelMessages', 'c1')) as { messages: Record<string, unknown>[] }
+    // 流程卡也给手机：步骤、等你确认的交付、拟计划的问题
+    expect(page.messages[0]).toMatchObject({
+      kind: 'flow',
+      title: '拆分登录页',
+      status: 'running',
+      steps: [
+        { id: 's1', status: 'running', gate: false, summary: null },
+        { id: 's2', status: 'gated', gate: true, summary: '没问题' },
+      ],
+      questions: [{ q: '校验放哪？', options: ['表单', '页面'], answer: null }],
+    })
+    expect(page.messages[1]).toMatchObject({
+      kind: 'task',
+      request: { requestId: 'r1', kind: 'command', title: '运行命令', command: 'pnpm test', files: [] },
+      waitingCount: 2,
+      held: false,
+      flowStep: true,
+    })
+    expect(await p.call('channelNeeds')).toEqual({
+      needs: [
+        {
+          key: 'n1',
+          sig: 'x',
+          kind: 'flow',
+          pause: 'gate',
+          channelId: 'c1',
+          messageId: null,
+          taskId: null,
+          memberId: 'a1',
+          text: '审查',
+          at: 4,
+        },
+      ],
+    })
+
+    await p.call('channelPost', 'c1', { text: '@Codex 开始', clientId: 'k1', secret: 1 })
+    await p.call('channelFlow', 'c1', { type: 'start', messageId: 'f1', steps: [] })
+    await p.call('channelFlow', 'c1', {
+      type: 'gate',
+      messageId: 'f1',
+      stepId: 's2',
+      decision: 'reject',
+      note: ' 再改 ',
+    })
+    await p.call('channelFlow', 'c1', { type: 'answers', messageId: 'f1', answers: ['表单'] })
+    await p.call('channelTask', 'c1', 't1', 'stop')
+    expect(calls).toEqual([
+      ['post', 'c1', { text: '@Codex 开始', replyToId: null, clientId: 'mobile:k1' }],
+      ['flow', 'c1', { type: 'start', messageId: 'f1' }],
+      ['flow', 'c1', { type: 'gate', messageId: 'f1', stepId: 's2', decision: 'reject', note: '再改' }],
+      ['flow', 'c1', { type: 'answers', messageId: 'f1', answers: ['表单'] }],
+      ['task', 't1', 'stop'],
+    ])
+    // 改计划、打回不写原因、空消息、别的频道的卡、不认的操作都不行
+    await expect(p.call('channelFlow', 'c1', { type: 'update', messageId: 'f1' })).rejects.toThrow(
+      'MOBILE_BAD_ARGUMENT',
+    )
+    await expect(
+      p.call('channelFlow', 'c1', { type: 'gate', messageId: 'f1', stepId: 's2', decision: 'reject' }),
+    ).rejects.toThrow('MOBILE_BAD_ARGUMENT')
+    await expect(p.call('channelPost', 'c1', { text: '  ', clientId: 'k2' })).rejects.toThrow('MOBILE_BAD_ARGUMENT')
+    await expect(p.call('channelTask', 'c1', 't9', 'stop')).rejects.toThrow('MOBILE_NOT_FOUND')
+    await expect(p.call('channelTask', 'c1', 't1', 'merge')).rejects.toThrow('MOBILE_BAD_ARGUMENT')
+    // 团队频道、归档的频道不能发；只看的手机不能操作
+    await expect(p.call('channelPost', 'tc', { text: 'hi', clientId: 'k3' })).rejects.toThrow('MOBILE_FORBIDDEN')
+    await expect(p.call('channelPost', 'old', { text: 'hi', clientId: 'k4' })).rejects.toThrow('MOBILE_FORBIDDEN')
+    t.devices[0].access = 'view'
+    await expect(p.call('channelPost', 'c1', { text: 'hi', clientId: 'k5' })).rejects.toThrow('MOBILE_FORBIDDEN')
+    expect(calls).toHaveLength(5)
+  })
+
   it('team: inbox, inbox patch and approve go through the desktop; act needed to change (§16.2)', async () => {
     const calls: unknown[][] = []
     const card = (extra: object) =>

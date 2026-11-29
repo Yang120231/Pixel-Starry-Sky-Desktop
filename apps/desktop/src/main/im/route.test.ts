@@ -572,6 +572,143 @@ describe('消息通道 · 频道模式：计划和问题', () => {
   })
 })
 
+describe('消息通道 · 频道模式：少打字（docs/ui/im-channel-ease.md §2 A）', () => {
+  let s: ReturnType<typeof setup>
+  beforeEach(async () => {
+    s = setup()
+    await s.say('把登录页重构一下')
+    s.sent.length = 0
+  })
+
+  it('只有一份计划等你：「好」就开工；还有一件审批时列出编号', async () => {
+    s.replace(flow('f1', 'root1', { steps: [step('a')] }))
+    await s.bridge.syncChannels()
+    await s.say('好')
+    expect(s.port.flow).toHaveBeenCalledWith('c1', { type: 'start', messageId: 'f1' })
+
+    const t = setup()
+    await t.say('修一下')
+    t.replace(flow('f2', 'root1', { steps: [step('a')] }))
+    t.replace(task('t1', 'root1', { status: 'waiting', sessionId: 's1', request: approval('r1') }))
+    await t.bridge.syncChannels()
+    t.sent.length = 0
+    await t.say('同意')
+    expect(t.port.flow).not.toHaveBeenCalled()
+    expect(t.engine.answer).not.toHaveBeenCalled()
+    expect(t.sent[0]).toContain('im.chat.which')
+  })
+
+  it('交付等你确认：带编号和说明，「通过」放行，「打回 要改什么」打回，打回不写原因要提示', async () => {
+    s.replace(task('t1', 'root1', { flow: { messageId: 'f1', stepId: 'a' }, round: 1 }))
+    s.replace(
+      flow('f1', 'root1', {
+        status: 'running',
+        steps: [step('a', { status: 'gated', gate: true, taskId: 't1', result: { summary: '改好了', files: [] } })],
+      }),
+    )
+    await s.bridge.syncChannels()
+    expect(s.sent[0]).toContain('im.chat.gated')
+    expect(s.sent[0]).toContain('改好了')
+    await s.say('打回')
+    expect(s.port.flow).not.toHaveBeenCalled()
+    expect(s.sent.at(-1)).toBe('im.chat.gateNeedsNote')
+    await s.say('打回 退出登录也要跳回首页')
+    expect(s.port.flow).toHaveBeenCalledWith('c1', {
+      type: 'gate',
+      messageId: 'f1',
+      stepId: 'a',
+      decision: 'reject',
+      note: '退出登录也要跳回首页',
+    })
+  })
+
+  it('交付等你确认：只有它一件时「同意」就是通过', async () => {
+    s.replace(task('t1', 'root1', { flow: { messageId: 'f1', stepId: 'a' }, round: 1 }))
+    s.replace(
+      flow('f1', 'root1', { status: 'running', steps: [step('a', { status: 'gated', gate: true, taskId: 't1' })] }),
+    )
+    await s.bridge.syncChannels()
+    await s.say('通过')
+    expect(s.port.flow).toHaveBeenCalledWith('c1', { type: 'gate', messageId: 'f1', stepId: 'a', decision: 'approve' })
+  })
+
+  it('流程停下写原因；「继续」接着做；没有停下的时「继续」当普通消息发', async () => {
+    s.replace(
+      flow('f1', 'root1', {
+        status: 'paused',
+        paused: { reason: 'failed', stepId: 'a' },
+        steps: [step('a', { status: 'failed' })],
+      }),
+    )
+    await s.bridge.syncChannels()
+    expect(s.sent[0]).toContain('im.chat.flowPaused')
+    expect(s.sent[0]).toContain('im.chat.pause.failed')
+    await s.say('继续')
+    expect(s.port.flow).toHaveBeenCalledWith('c1', { type: 'resume', messageId: 'f1' })
+    expect(s.posted).toHaveLength(1)
+
+    const t = setup()
+    await t.say('继续')
+    expect(t.posted.map(p => p.text)).toEqual(['继续'])
+  })
+
+  it('一步在问你、只有它一件：直接回的话就是答案', async () => {
+    s.replace(
+      flow('f1', 'root1', {
+        status: 'running',
+        steps: [step('a', { status: 'asking', question: { text: '用哪个库？', at: 5 } })],
+      }),
+    )
+    await s.bridge.syncChannels()
+    await s.say('用 zod 吧')
+    expect(s.port.flow).toHaveBeenCalledWith('c1', { type: 'answer', messageId: 'f1', stepId: 'a', text: '用 zod 吧' })
+    expect(s.posted).toHaveLength(1)
+    expect(s.sent.at(-1)).toContain('im.chat.answeredAs')
+  })
+
+  it('「继续」放行超了防刷规则的接力；因为成员权限太宽拦下的（held: chat）不放，当普通消息发', async () => {
+    s.replace(task('t1', 'root1', { status: 'queued', relay: { held: 'chat' } as never }))
+    await s.say('继续')
+    expect(s.port.stopTask).not.toHaveBeenCalled()
+    expect(s.posted.map(p => p.text)).toEqual(['把登录页重构一下', '继续'])
+
+    s.replace(task('t1', 'root1', { status: 'queued', relay: { held: 'hops' } as never }))
+    await s.say('继续')
+    expect(s.port.stopTask).toHaveBeenCalledWith('t1', 'continue')
+  })
+
+  it('切回直接对话：频道留下的编号不让「好」开工；一步在问你时 @ 成员、斜杠命令不当答案', async () => {
+    s.replace(flow('f1', 'root1', { steps: [step('a')] }))
+    await s.bridge.syncChannels()
+    s.box.target = null
+    await s.say('好')
+    expect(s.port.flow).not.toHaveBeenCalled()
+
+    const t = setup()
+    await t.say('修一下')
+    t.replace(
+      flow('f2', 'root1', {
+        status: 'running',
+        steps: [step('a', { status: 'asking', question: { text: '用哪个库？', at: 5 } })],
+      }),
+    )
+    await t.bridge.syncChannels()
+    await t.say('@小红 另外把文档也改了')
+    await t.say('/compact')
+    expect(t.port.flow).not.toHaveBeenCalled()
+    expect(t.posted.map(p => p.text)).toEqual(['修一下', '@小红 另外把文档也改了', '/compact'])
+  })
+
+  it('没 @、接着交给上一次派的成员：说一声交给了谁', async () => {
+    s.port.post = async (_id, text) => {
+      s.posted.push({ text })
+      return { root: 'root2', routed: { memberId: 'ming', title: '修登录页' } }
+    }
+    await s.say('再改一下')
+    expect(s.sent.at(-1)).toBe('im.chat.routedFollow:{"who":"小明","title":"修登录页"}')
+  })
+})
+
 describe('pickAnswers', () => {
   const one = [{ q: 'a', options: ['x', 'y'] }]
   const two = [

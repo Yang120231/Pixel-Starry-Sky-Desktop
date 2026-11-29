@@ -113,6 +113,7 @@ class LocalNotifier implements Notifier {
     NotifyKind.failed: 12,
     NotifyKind.completed: 13,
     NotifyKind.team: 15,
+    NotifyKind.channel: 16,
   };
 
   static const _settings = InitializationSettings(
@@ -268,6 +269,9 @@ class LocalNotifier implements Notifier {
         waiting: payload.kind == NotifyKind.waiting,
         request: a?.requestId,
         inbox: payload.kind == NotifyKind.team,
+        channel: payload.kind == NotifyKind.channel
+            ? (payload.channel ?? '')
+            : null,
       ).encode(),
     );
   }

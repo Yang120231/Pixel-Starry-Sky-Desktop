@@ -165,6 +165,14 @@ class _PixelSkyAppState extends State<PixelSkyApp> with WidgetsBindingObserver {
       openChannels(ctx, t.device, inbox: true);
       return;
     }
+    if (t.channel != null) {
+      openChannels(
+        ctx,
+        t.device,
+        channel: t.channel!.isEmpty ? null : t.channel,
+      );
+      return;
+    }
     if (t.session != null) {
       openSession(ctx, t.device, t.session!, notified: t.waiting);
       return;

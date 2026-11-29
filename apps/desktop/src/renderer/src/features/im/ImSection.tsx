@@ -7,7 +7,15 @@ import { useTheme } from '@/features/appearance/ThemeProvider'
 import { FIELD } from '@/features/settings/engines/parts'
 import { SectionTitle } from '@/features/settings/SettingRow'
 import { PackBadge } from '@/features/settings/extensions/PackBadge'
-import type { ImChannelState, ImConnectInput, ImState, ImTarget, ImTargetChannel } from '../../../../shared/types/im'
+import { ConfirmDialog } from '@/ui/ConfirmDialog'
+import type {
+  ImChannelState,
+  ImChatMode,
+  ImConnectInput,
+  ImState,
+  ImTarget,
+  ImTargetChannel,
+} from '../../../../shared/types/im'
 
 // 设置 › 消息通道（docs/ui/one-click-connectors.md）：在 QQ、微信里指挥这台电脑上的 AI
 
@@ -15,6 +23,12 @@ const PAIR_MINUTES = 5
 const DESTINATIONS: { value: ImTarget; title: TranslationKey; desc: TranslationKey }[] = [
   { value: 'session', title: 'im.dest.session', desc: 'im.dest.sessionDesc' },
   { value: 'channel', title: 'im.dest.channel', desc: 'im.dest.channelDesc' },
+]
+
+/** 聊天里派的活最多用哪一档（docs/ui/im-channel-ease.md §2 B）；完全放行不能从聊天用，只写在说明里 */
+const CHAT_MODES: { value: ImChatMode; title: TranslationKey; desc: TranslationKey }[] = [
+  { value: 'ask', title: 'im.chatMode.ask', desc: 'im.chatMode.askDesc' },
+  { value: 'edits', title: 'im.chatMode.edits', desc: 'im.chatMode.editsDesc' },
 ]
 
 const errorText = (e: unknown): string => translateMessage((e as Error)?.message ?? String(e))
@@ -219,6 +233,8 @@ export function ImSection() {
   const bridge = window.pixelsky?.im
   const [state, setState] = useState<ImState | null>(null)
   const [error, setError] = useState<string | null>(null)
+  /** 放宽到自动改文件前先确认风险 */
+  const [confirmEdits, setConfirmEdits] = useState(false)
 
   useEffect(() => {
     if (!bridge) return
@@ -247,6 +263,11 @@ export function ImSection() {
   }
 
   const selected = state?.targets.find(c => c.id === state.channelId)
+  const pickMode = (mode: ImChatMode): void => {
+    if (mode === state?.chatMode) return
+    if (mode === 'edits') setConfirmEdits(true)
+    else void act(() => bridge?.setChat({ chatMode: mode }))
+  }
 
   return (
     <section data-im-section>
@@ -307,6 +328,31 @@ export function ImSection() {
                 {selected && <MemberList channel={selected} />}
               </div>
             )}
+            <div className="mt-4">
+              <div className="text-ui font-medium text-fg">{t('im.chatMode')}</div>
+              <p className="mt-0.5 mb-2 text-meta text-fg-muted">{t('im.chatModeHint')}</p>
+              <div role="radiogroup" aria-label={t('im.chatMode')} className="grid gap-2 sm:grid-cols-2">
+                {CHAT_MODES.map(m => (
+                  <button
+                    key={m.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={state.chatMode === m.value}
+                    data-im-chat-mode={m.value}
+                    className={cn(
+                      'cursor-pointer rounded-lg border p-3 text-left transition-colors hover:bg-hover',
+                      state.chatMode === m.value
+                        ? 'border-accent-line bg-accent-soft/35'
+                        : 'border-transparent bg-subtle/65',
+                    )}
+                    onClick={() => pickMode(m.value)}
+                  >
+                    <span className="block text-ui font-medium text-fg">{t(m.title)}</span>
+                    <span className="mt-0.5 block text-meta text-fg-muted">{t(m.desc)}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
             <p className="mt-3 text-meta text-fg-faint">
               {t(state.target === 'channel' ? 'im.rulesChannel' : 'im.rules')}
             </p>
@@ -322,6 +368,21 @@ export function ImSection() {
             ))}
           </div>
         </>
+      )}
+      {confirmEdits && (
+        <ConfirmDialog
+          title={t('im.chatMode.confirmTitle')}
+          description={t('im.chatMode.confirmBody')}
+          confirmLabel={t('im.chatMode.confirmAccept')}
+          cancelLabel={t('session.cancel')}
+          busy={false}
+          warn
+          onCancel={() => setConfirmEdits(false)}
+          onConfirm={() => {
+            setConfirmEdits(false)
+            void act(() => bridge?.setChat({ chatMode: 'edits', accepted: true }))
+          }}
+        />
       )}
     </section>
   )
