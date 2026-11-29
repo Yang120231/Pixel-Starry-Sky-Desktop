@@ -631,6 +631,7 @@ export const IPC_CONTRACT = {
   },
   'engine:accountAuto': { kind: 'invoke', route: 'selected', ids: [0], remote: 'engine:accountAuto', trust: 'sender' },
   'engine:install': { kind: 'invoke', route: 'selected', ids: [0], remote: 'engine:install', trust: 'sender' },
+  'engine:running': { kind: 'invoke', route: 'selected', ids: [0], remote: 'engine:running', trust: 'sender' },
   'engine:updateSession': {
     kind: 'invoke',
     route: 'resource',

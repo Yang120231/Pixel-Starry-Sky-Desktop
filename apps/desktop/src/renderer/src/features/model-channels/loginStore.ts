@@ -36,10 +36,20 @@ function listen(): void {
     pushed.add(e.login.engine)
     put(e.login)
   })
+  // 中途打开的窗口（外置的设置）：先接上已经在跑的；同一次已经收到推送的不拿旧的盖
+  void bridge
+    .running()
+    .then(({ logins: now }) => now.forEach(l => logins[l.engine]?.startedAt !== l.startedAt && put(l)))
+    .catch(() => undefined)
+}
+
+const subscribeLive = (fn: () => void): (() => void) => {
+  listen()
+  return subscribe(fn)
 }
 
 export function useEngineLogin(engine: EngineId): EngineLogin | null {
-  return useSyncExternalStore(subscribe, () => logins[engine] ?? null)
+  return useSyncExternalStore(subscribeLive, () => logins[engine] ?? null)
 }
 
 export const loginRunning = (l: EngineLogin | null | undefined): boolean =>

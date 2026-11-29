@@ -87,8 +87,11 @@ describe('一键安装', () => {
     await new Promise(r => setTimeout(r, 10))
     await expect(host.installEngine('claude')).rejects.toThrow('正在安装')
     await expect(host.updateEngine('claude')).rejects.toThrow('正在安装')
+    // 中途打开的窗口查得到正在跑的这一个，结束后就没了
+    expect(host.running().jobs).toEqual([expect.objectContaining({ engine: 'claude', action: 'install' })])
     finish()
     await first
+    expect(host.running().jobs).toEqual([])
     await expect(host.installEngine('claude')).rejects.toThrow('已经装好了')
 
     const other = setup({ installable: false })

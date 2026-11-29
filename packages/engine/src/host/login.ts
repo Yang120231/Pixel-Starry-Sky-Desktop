@@ -106,6 +106,11 @@ export class HostLogin {
     return { ...result, version }
   }
 
+  /** 还没结束的登录（中途打开的窗口靠它接上） */
+  runningLogins(): EngineLogin[] {
+    return [...this.running.values()].filter(r => !r.finished).map(r => r.state)
+  }
+
   /** 退出应用：结束所有还在跑的登录命令 */
   closeAll(): void {
     for (const run of this.running.values()) {

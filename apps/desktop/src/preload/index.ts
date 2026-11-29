@@ -116,6 +116,7 @@ const engine: EngineBridge = {
   modelDisplayReferences: (ids, force) => call('modelDisplay:references', ids, force),
   updateEngine: engine => call('engine:update', engine),
   installEngine: engine => call('engine:install', engine),
+  running: () => call('engine:running'),
   loginEngine: (engine, method) => call('engine:login', engine, method),
   loginInput: (engine, text) => call('engine:loginInput', engine, text),
   cancelLogin: engine => call('engine:loginCancel', engine),

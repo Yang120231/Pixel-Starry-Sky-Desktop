@@ -23,6 +23,7 @@ import type {
   EngineDefaults,
   EngineId,
   EngineInfo,
+  EngineJob,
   EngineLogin,
   EngineQuotaProvider,
   EngineUpdateResult,
@@ -395,6 +396,11 @@ export class EngineHost {
 
   setAccountAuto(engine: EngineId, patch: Partial<AccountAutoSwitch>): EngineAccounts {
     return this.m.accounts.setAuto(engine, patch)
+  }
+
+  /** 正在跑的安装 / 更新和登录：中途打开的窗口（外置的设置）先查一次接上进度，之后看事件 */
+  running(): { jobs: EngineJob[]; logins: EngineLogin[] } {
+    return { jobs: this.m.settings.runningJobs(), logins: this.m.login.runningLogins() }
   }
 
   /** 一键安装：跑引擎的官方安装方式，过程推 engine_job，结束后重新检测并广播 */

@@ -102,8 +102,11 @@ describe('授权登录', () => {
     const { host, until, logins } = setup('hang')
     host.loginEngine('claude')
     await until(l => l.url !== null)
+    // 中途打开的窗口查得到正在等授权的这一次（带网址），取消后就没了
+    expect(host.running().logins).toEqual([expect.objectContaining({ engine: 'claude', url: expect.any(String) })])
     host.cancelLogin('claude')
     await until(l => l.phase === 'cancelled')
+    expect(host.running().logins).toEqual([])
     expect(() => host.loginInput('claude', 'x')).toThrow('没有正在进行的登录')
     expect(host.loginEngine('claude').phase).toBe('starting')
     expect(logins().filter(l => l.phase === 'starting')).toHaveLength(2)

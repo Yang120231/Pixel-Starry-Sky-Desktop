@@ -73,12 +73,15 @@ function recordDuration(job: EngineJob): void {
   }
 }
 
+/** 这个窗口自己发起、还在等结果的（结果到了再收「进行中」；别的窗口发起的结束了就收） */
+const mine = new Set<EngineId>()
+
 /** 主进程推来的进度：只认正在跑的那一项（别的窗口发起的也认，进度跟着显示） */
 function onJob(job: EngineJob): void {
   const prev = states.get(job.engine) ?? IDLE
   const running = job.phase !== 'done' && job.phase !== 'failed'
   if (job.phase === 'done') recordDuration(job)
-  set(job.engine, { ...prev, updating: running || prev.updating, action: job.action, job })
+  set(job.engine, { ...prev, updating: running || (prev.updating && mine.has(job.engine)), action: job.action, job })
 }
 
 let listening = false
@@ -88,6 +91,11 @@ function listen(): void {
   bridge.onEvent(e => {
     if (e.kind === 'engine_job') onJob(e.job)
   })
+  // 中途打开的窗口（外置的设置）：先接上已经在跑的；同一次已经收到推送的不拿旧的盖
+  void bridge
+    .running()
+    .then(({ jobs }) => jobs.forEach(job => states.get(job.engine)?.job?.startedAt !== job.startedAt && onJob(job)))
+    .catch(() => undefined)
 }
 
 async function runJob(e: EngineLite, action: JobAction): Promise<void> {
@@ -106,11 +114,14 @@ async function runJob(e: EngineLite, action: JobAction): Promise<void> {
     job: { engine: e.id, action, phase: 'prepare', startedAt: Date.now(), line: null, error: null },
     result: null,
   })
+  mine.add(e.id)
   try {
     const result = await (action === 'install' ? bridge.installEngine(e.id) : bridge.updateEngine(e.id))
     set(e.id, { ...(states.get(e.id) ?? IDLE), updating: false, result: { ...result, before, action } })
   } catch (err) {
     set(e.id, { ...(states.get(e.id) ?? IDLE), updating: false, result: { error: (err as Error).message, action } })
+  } finally {
+    mine.delete(e.id)
   }
 }
 

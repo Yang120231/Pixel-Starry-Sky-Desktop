@@ -194,6 +194,7 @@ export const ENGINE_OPS = {
   'engine:catalog': (c, engine, force) => c.host.engineCatalog(engineId(engine), force === true),
   'engine:update': (c, engine) => c.host.updateEngine(engineId(engine)),
   'engine:install': (c, engine) => c.host.installEngine(engineId(engine)),
+  'engine:running': c => c.host.running(),
   'engine:login': (c, engine, method) => {
     if (method !== undefined && method !== 'browser' && method !== 'device') throw new Error('登录方式不对')
     return c.host.loginEngine(engineId(engine), method)

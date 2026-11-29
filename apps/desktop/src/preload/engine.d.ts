@@ -13,6 +13,7 @@ import type {
   EngineDefaults,
   EngineId,
   EngineInfo,
+  EngineJob,
   EngineLogin,
   EngineUpdateResult,
   GoalAction,
@@ -61,6 +62,8 @@ export interface EngineBridge {
   updateEngine(engine: EngineId): Promise<EngineUpdateResult>
   /** 一键安装（只在 EngineInfo.installable 时可用）；过程看 engine:event 的 engine_job */
   installEngine(engine: EngineId): Promise<EngineUpdateResult>
+  /** 正在跑的安装 / 更新和登录：中途打开的窗口先查一次接上进度 */
+  running(): Promise<{ jobs: EngineJob[]; logins: EngineLogin[] }>
   /** 授权登录（docs/ui/model-channels.md §3）：起登录命令后马上返回当前进度，之后看 engine:event 的 engine_login */
   loginEngine(engine: EngineId, method?: 'browser' | 'device'): Promise<EngineLogin>
   /** 把用户粘贴的授权码写给正在等它的登录命令 */

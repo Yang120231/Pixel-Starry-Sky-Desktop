@@ -137,8 +137,8 @@ export class HostSettings {
   file: EngineSettingsFile
   /** npm 上查到的最新版本（checkEngineUpdates），engines() 带进引擎信息 */
   private readonly latest: Partial<Record<EngineId, string>> = {}
-  /** 正在安装 / 更新的引擎 → 在做哪一种 */
-  private readonly updating = new Map<EngineId, EngineJob['action']>()
+  /** 正在安装 / 更新的引擎 → 最新一条进度（中途打开的窗口靠它接上，runningJobs） */
+  private readonly updating = new Map<EngineId, EngineJob>()
   /** 引擎运行时报的配置类警告：引擎 → 类别 → 最新一条原文（reportConfigWarning），engines() 带进引擎信息 */
   private readonly configWarnings: Partial<Record<EngineId, Map<string, string>>> = {}
   /** 联网公开目录参考价与模型说明缓存（models.dev + OpenRouter；仅在 cloudModelCatalog 开启时请求） */
@@ -642,13 +642,14 @@ export class HostSettings {
     work: (onLine: (line: string) => void) => Promise<EngineUpdateResult>,
   ): Promise<EngineUpdateResult> {
     const busy = this.updating.get(engine)
-    if (busy) throw new Error(busy === 'install' ? '正在安装，请稍候' : '正在更新，请稍候')
-    this.updating.set(engine, action)
+    if (busy) throw new Error(busy.action === 'install' ? '正在安装，请稍候' : '正在更新，请稍候')
     let job: EngineJob = { engine, action, phase: 'prepare', startedAt: Date.now(), line: null, error: null }
+    this.updating.set(engine, job)
     let sentAt = 0
     const emit = (next: EngineJob, force = false): void => {
       const changed = next.phase !== job.phase
       job = next
+      this.updating.set(engine, job)
       if (!force && !changed && Date.now() - sentAt < 250) return
       sentAt = Date.now()
       if (!this.ctx.closing) this.ctx.opts.emit({ kind: 'engine_job', job })
@@ -669,6 +670,11 @@ export class HostSettings {
     } finally {
       this.updating.delete(engine)
     }
+  }
+
+  /** 正在跑的安装 / 更新（每个引擎最新一条进度） */
+  runningJobs(): EngineJob[] {
+    return [...this.updating.values()]
   }
 
   /** 更新前关掉这个引擎空闲的进程（和空闲超时一样，下一条消息时接上原对话）；有任务在跑就不更新 */
