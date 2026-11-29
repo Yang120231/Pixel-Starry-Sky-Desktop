@@ -148,6 +148,8 @@ export function ChannelTaskCard({
   // 停下时的上限：老数据没记，按原来写死的规则（谨慎）；互派次数的时间窗口按频道现在的规则
   const channel = useChannels(s => s.channels.find(c => c.id === task.channelId) ?? null)
   const [editRules, setEditRules] = useState(false)
+  /** 停下时「更多」展开：这条接力不再限制、改接力规则（docs/ui/channels-simplify.md §5.3） */
+  const [relayMore, setRelayMore] = useState(false)
   const careful = RELAY_PRESETS.careful
   const limit = task.relay?.limit ?? (held === 'pair' ? careful.pair! : held === 'hops' ? careful.hops! : 0)
   const window = relayDuration(channel ? relayRulesOf(channel).windowMinutes : careful.windowMinutes)
@@ -546,28 +548,43 @@ export function ChannelTaskCard({
                     ? tr('channels.task.continueDuration', { time: relayDuration(limit) })
                     : tr('channels.task.continue')}
               </Button>
-              {held !== 'chat' && (
-                <Button
-                  className="h-7 px-2.5 text-meta"
-                  disabled={busy}
-                  onClick={() => run(() => onAction!(task.id, 'unlimit'))}
-                >
-                  {tr('channels.task.unlimit')}
-                </Button>
-              )}
               <Button
-                variant="ghost"
                 className="h-7 px-2.5 text-meta"
                 disabled={busy}
                 onClick={() => run(() => onAction!(task.id, 'cancel'))}
               >
                 {tr('channels.task.stopRelay')}
               </Button>
-              {channel && channel.scope === 'local' && (
-                <Button variant="ghost" className="h-7 px-2.5 text-meta" onClick={() => setEditRules(true)}>
-                  {tr('channels.task.editRules')}
-                </Button>
-              )}
+              {/* 不常用的两个收进「更多」：只留继续 / 到此为止两个决定（docs/ui/channels-simplify.md §5.3） */}
+              {(held !== 'chat' || (channel && channel.scope === 'local')) &&
+                (relayMore ? (
+                  <>
+                    {held !== 'chat' && (
+                      <Button
+                        variant="ghost"
+                        className="h-7 px-2.5 text-meta"
+                        disabled={busy}
+                        onClick={() => run(() => onAction!(task.id, 'unlimit'))}
+                      >
+                        {tr('channels.task.unlimit')}
+                      </Button>
+                    )}
+                    {channel && channel.scope === 'local' && (
+                      <Button variant="ghost" className="h-7 px-2.5 text-meta" onClick={() => setEditRules(true)}>
+                        {tr('channels.task.editRules')}
+                      </Button>
+                    )}
+                  </>
+                ) : (
+                  <Button
+                    variant="ghost"
+                    className="h-7 px-2.5 text-meta text-fg-muted"
+                    aria-expanded={false}
+                    onClick={() => setRelayMore(true)}
+                  >
+                    {tr('channels.task.relayMore')}
+                  </Button>
+                ))}
             </>
           )}
           {live && task.status === 'queued' && !held && control && !pending && (

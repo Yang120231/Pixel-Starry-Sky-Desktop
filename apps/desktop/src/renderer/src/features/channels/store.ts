@@ -14,6 +14,9 @@ import type {
   AgentInput,
   AgentPolicy,
   ChannelAttachments,
+  ChannelReplyTo,
+  ChannelRoute,
+  ChannelRoutePick,
   ChannelInput,
   ChannelNotify,
   ChannelsSnapshot,
@@ -43,6 +46,7 @@ import { cleanWakeupAdd, endWakeup, wakeupFirst } from '../../../../shared/chann
 import { getPage, subscribePage } from '@/features/layout/page'
 import { appendMessage, createMessage, firstUnreadAt, markRead, unreadTotal } from './model'
 import { channelDraftKey } from './draftKey'
+import { demoRoute } from './routeModel'
 import { appendComposerDraft } from '@/features/engine/drafts'
 import { OPEN_SESSION_EVENT } from '@/features/engine/openRequests'
 import type { ChannelAlertAction } from '../../../../shared/channels/alerts'
@@ -464,10 +468,24 @@ export const channelActions = {
    * 以「你」的身份发一条消息。正式模式交给主进程（解析 @、派活），失败时抛出原因；
    * 演示模式只追加到内存，AI 成员不会回复。threadId：发在这个讨论串里（不用引用）
    */
+  /**
+   * 这条话发出去会交给谁（docs/ui/channels-simplify.md §5.1）：主进程按发送时同样的判断算；
+   * 演示模式按 @、长度、默认谁接粗算
+   */
+  async route(
+    channelId: string,
+    input: { text: string; replyToId?: string | null; threadId?: string | null; route?: ChannelRoutePick | null },
+  ): Promise<ChannelRoute | null> {
+    if (channelsBridge) return channelsBridge.route(channelId, input)
+    const channel = state.channels.find(c => c.id === channelId)
+    if (!channel) return null
+    const members = state.members.filter(m => channel.memberIds.includes(m.id))
+    return demoRoute(channel, members, input.text, input.route ?? null, !!input.threadId)
+  },
   async send(
     channelId: string,
     text: string,
-    extra: ChannelAttachments = { images: [], files: [] },
+    extra: ChannelAttachments & { route?: ChannelRoutePick | null } = { images: [], files: [] },
     threadId: string | null = null,
   ): Promise<void> {
     const body = text.trim()
@@ -480,6 +498,7 @@ export const channelActions = {
         text: body,
         replyToId,
         ...(threadId ? { threadId } : {}),
+        ...(extra.route ? { route: extra.route } : {}),
         clientId: crypto.randomUUID(),
         ...(extra.images.length ? { attachments: extra.images } : {}),
         ...(extra.files.length ? { files: extra.files } : {}),
@@ -627,6 +646,8 @@ export const channelActions = {
       stalledMinutes?: number
       /** 牵头成员（docs/ui/channels-pipeline.md §8.3）；null 是不启用 */
       lead?: string | null
+      /** 不带 @ 的话默认交给谁（docs/ui/channels-simplify.md §5.2）；null 是牵头 */
+      replyTo?: ChannelReplyTo | null
       /** @ 一个 AI 派新活时先出计划 */
       planFirst?: boolean
       /** 不带 @ 的简单活由牵头直接派（docs/ui/channels-auto-route.md） */

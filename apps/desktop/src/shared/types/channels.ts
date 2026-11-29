@@ -301,6 +301,8 @@ export interface Channel {
   stalledMinutes?: number
   /** 牵头成员（docs/ui/channels-pipeline.md §8.3）：不带 @ 的需求交给它拆成流程；null / 没写是不启用 */
   lead?: string | null
+  /** 不带 @ 的话默认交给谁（docs/ui/channels-simplify.md §5.2）；null / 没写是牵头（没设牵头就没人接） */
+  replyTo?: ChannelReplyTo | null
   /**
    * 不带 @ 的消息里一件简单的活，牵头直接派给职责最合适的成员（docs/ui/channels-auto-route.md）；
    * false：都拆成流程草稿（原来的做法）。没写按开
@@ -1308,8 +1310,31 @@ export type AgentInput = Omit<AgentConfig, 'id' | 'createdAt' | 'sharedSessionId
   avatar?: AgentAvatar | null
 }
 
+/** 不带 @ 的话默认交给谁（docs/ui/channels-simplify.md §5.2）：只接 @；交给这个成员（本频道的 AI 成员） */
+export type ChannelReplyTo = { kind: 'mention' } | { kind: 'member'; memberId: string }
+
+/**
+ * 这条话发出去交给谁（docs/ui/channels-simplify.md §5.1）：输入框上方的预演，和发送用同一个判断。
+ * follow：追加给引用 / 串里那张卡的负责人（answer：是在回答它的问题）；members：@ 到的（plan：先出计划；picked：这一条改成交给它）；
+ * refine：补充到在拟的提案；lead：牵头；member：频道默认的成员；none：没人接，why 是原因
+ */
+export type ChannelRoute =
+  | { kind: 'follow'; memberId: string; title: string; answer: boolean }
+  | { kind: 'members'; memberIds: string[]; plan: boolean; picked?: boolean }
+  | { kind: 'refine'; memberId: string; title: string }
+  | { kind: 'lead'; memberId: string }
+  | { kind: 'member'; memberId: string; plan: boolean }
+  | { kind: 'none'; why: ChannelRouteNone }
+
+export type ChannelRouteNone = 'short' | 'slash' | 'thread' | 'reply' | 'mention' | 'noLead' | 'note' | 'locked'
+
+/** 只改这一条交给谁：note 只记一笔（不交给牵头、不补充提案），其余是成员 id（等于这条 @ 了它） */
+export type ChannelRoutePick = 'note' | string
+
 export interface PostInput {
   text: string
+  /** 只改这一条交给谁（docs/ui/channels-simplify.md §5.1） */
+  route?: ChannelRoutePick | null
   replyToId?: string | null
   /** 发在这张任务卡 / 这条消息的讨论串里：串里 @ 同一个成员 = 追加要求，不 @ 只是留言 */
   threadId?: string | null

@@ -21,7 +21,7 @@ import { CARD_STYLE } from '@/features/session/Composer'
 import { composerDraft, useComposerDraft } from '@/features/engine/drafts'
 import { isDemo } from '@/data'
 import type { Channel, ChannelMember } from '@/data/types'
-import type { ChannelAttachments, TeamRole } from '../../../../shared/types/channels'
+import type { ChannelAttachments, ChannelRoutePick, TeamRole } from '../../../../shared/types/channels'
 import { ImageAttachments } from '@/features/session/attachments/ImageAttachments'
 import { FileAttachments } from '@/features/session/attachments/FileAttachments'
 import { transferFiles, useChannelAttachments } from './useChannelAttachments'
@@ -58,6 +58,7 @@ import {
 } from '@/features/session/cloudImage/CloudImageBar'
 import { generateChannelImage } from './channelImage'
 import { attachBlock, canDispatch, mentionNote } from './teamModel'
+import { RouteLine } from './RouteLine'
 
 export { channelDraftKey } from './draftKey'
 
@@ -122,8 +123,8 @@ export function ChannelComposer({
   role?: TeamRole
   /** Phase C：团队频道连不上云端，不能发送 */
   offline?: boolean
-  /** 发出去了才清空输入框；失败时抛出原因 */
-  onSend: (text: string, extra: ChannelAttachments) => Promise<void>
+  /** 发出去了才清空输入框；失败时抛出原因。route：这一条改了交给谁（docs/ui/channels-simplify.md §5.1） */
+  onSend: (text: string, extra: ChannelAttachments & { route?: ChannelRoutePick | null }) => Promise<void>
   onCancelReply: () => void
   inputRef: RefObject<HTMLTextAreaElement | null>
   /** 讨论串面板里的输入框（docs/ui/channels-collab-v2.md §3）：草稿单独存，排版收窄 */
@@ -151,6 +152,14 @@ export function ChannelComposer({
   const [dismissed, setDismissed] = useState<number | null>(null)
   /** 云端生图的选项；打开时发送 = 生图（docs/ui/channel-image-gen.md §3.1） */
   const [cloudImage, setCloudImage] = useState<CloudImageOptions | null>(null)
+  /** 只改这一条交给谁（docs/ui/channels-simplify.md §5.1）：发出去、换频道 / 讨论串时清掉 */
+  const [pick, setPick] = useState<ChannelRoutePick | null>(null)
+  useEffect(() => setPick(null), [draftKey])
+  // 输入框清空了：之前选的只对那一条，不带到下一条
+  const empty = !value.trim()
+  useEffect(() => {
+    if (empty) setPick(null)
+  }, [empty])
   const mention = mentionAt(value, caret)
   const candidates = useMemo(
     () => (mention ? filterMentionable(members, mention.query, selfId) : []),
@@ -311,8 +320,9 @@ export function ChannelComposer({
     setSending(true)
     const sent = hasAttachments ? { images: attach.images, files: attach.files } : { images: [], files: [] }
     const text = value
-    onSend(text, sent)
+    onSend(text, pick ? { ...sent, route: pick } : sent)
       .then(() => {
+        setPick(null)
         // 发送期间又打的字留着：没动过就清空，接在后面打的只去掉发出去的那段，改过前面的整段保留
         const current = composerDraft(draftKey)
         if (current.startsWith(text)) {
@@ -409,6 +419,17 @@ export function ChannelComposer({
 
   return (
     <div className={threadId ? 'shrink-0 px-3 pb-3' : 'conversation-inset conversation-reading shrink-0 pb-4'}>
+      {!team && !imageMode && (
+        <RouteLine
+          channel={channel}
+          members={members}
+          text={value}
+          replyToId={replyTo?.id ?? null}
+          threadId={threadId}
+          pick={pick}
+          onPick={setPick}
+        />
+      )}
       <div className="relative">
         {slashOpen && <SlashMenu id={menuId} items={slashItems} selected={slashSel} onChoose={chooseSlash} />}
         {menuOpen && (

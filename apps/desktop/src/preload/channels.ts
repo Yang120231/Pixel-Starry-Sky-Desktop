@@ -24,6 +24,9 @@ import type {
 } from '../shared/types/channels'
 import type { ChannelAlertAction } from '../shared/channels/alerts'
 import type {
+  ChannelReplyTo,
+  ChannelRoute,
+  ChannelRoutePick,
   FlowScheduleInput,
   IssueDispatch,
   MemberChangeAction,
@@ -68,6 +71,8 @@ export interface ChannelsBridge {
       relayRules?: RelayRules
       /** 牵头成员（docs/ui/channels-pipeline.md §8.3）：null 不启用 */
       lead?: string | null
+      /** 不带 @ 的话默认交给谁（docs/ui/channels-simplify.md §5.2）；null 是牵头 */
+      replyTo?: ChannelReplyTo | null
       /** @ 一个 AI 派新活时先出计划 */
       planFirst?: boolean
       /** 不带 @ 的简单活由牵头直接派；成员交回结果时叫牵头；牵头只派活不动手（docs/multica-learn.md §11.2） */
@@ -131,6 +136,11 @@ export interface ChannelsBridge {
   /** 团队频道的「我的协作」（docs/ui/channels-unify.md §7.2）：没有就建，返回那份只有我的频道的 id */
   side(id: string): Promise<{ channelId: string }>
   post(channelId: string, input: PostInput): Promise<{ message: ChannelTextMessage; tasks: string[] }>
+  /** 这条话发出去会交给谁（docs/ui/channels-simplify.md §5.1）：和发送同一个判断，不写盘 */
+  route(
+    channelId: string,
+    input: { text: string; replyToId?: string | null; threadId?: string | null; route?: ChannelRoutePick | null },
+  ): Promise<ChannelRoute>
   /** 一条消息带的图片和文件全文；没有时两个空数组 */
   attachments(channelId: string, messageId: string): Promise<ChannelAttachments>
   /**

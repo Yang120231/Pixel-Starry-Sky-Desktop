@@ -322,6 +322,9 @@ export async function initChannels(ctx: AppContext): Promise<void> {
   // 团队频道的「我的协作」（§7.2）：没有就建，返回那份本机频道的 id
   ipc.handle('channels:side', (_e, id) => channels.side(str(id, '频道')))
   ipc.handle('channels:post', (_e, id, input) => channels.post(str(id, '频道'), input as PostInput))
+  ipc.handle('channels:route', (_e, id, input) =>
+    channels.route(str(id, '频道'), (input ?? {}) as Parameters<Channels['route']>[1]),
+  )
   ipc.handle('channels:attachments', (_e, id, messageId) =>
     channels.attachments(str(id, '频道'), str(messageId, '消息')),
   )

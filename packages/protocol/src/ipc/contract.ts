@@ -124,6 +124,8 @@ export const IPC_CONTRACT = {
   'checks:last': { kind: 'invoke', route: 'local', trust: 'sender' },
   'checks:session': { kind: 'push', route: 'push', trust: 'none' },
   'channels:post': { kind: 'invoke', route: 'local', trust: 'sender' },
+  // 输入框上方「交给：」的预演（docs/ui/channels-simplify.md §5.1）：按发送时同样的判断算，不写盘
+  'channels:route': { kind: 'invoke', route: 'local', trust: 'sender' },
   'channels:queueControl': { kind: 'invoke', route: 'local', trust: 'sender' },
   'channels:removeMember': { kind: 'invoke', route: 'local', trust: 'sender' },
   'channels:saveMember': { kind: 'invoke', route: 'local', trust: 'sender' },

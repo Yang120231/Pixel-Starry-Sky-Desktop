@@ -56,6 +56,9 @@ import type {
   ChannelTaskAction,
   ChannelQueueAction,
   ChannelTextMessage,
+  ChannelReplyTo,
+  ChannelRoute,
+  ChannelRouteNone,
   HumanMember,
   JoinSessionInput,
   PostInput,
@@ -495,6 +498,10 @@ const USAGE_PAGES = 10
 /** 不带 @ 的消息至少这么长才交给牵头成员（docs/ui/channels-pipeline.md §8.3） */
 const LEAD_MIN_CHARS = 8
 
+/** 频道默认交给的成员（docs/ui/channels-simplify.md §5.2）；不是交给某个成员时 null */
+const replyToOf = (c: { replyTo?: ChannelReplyTo | null }): string | null =>
+  c.replyTo?.kind === 'member' ? c.replyTo.memberId : null
+
 /** 汇合步骤开始前主目录有没提交的改动（第 11 项）：这一步算失败，流程按 dirty 停下；后面跟着项目路径 */
 const DIRTY_ERROR = '项目主目录有没提交的改动：先提交或暂存，再继续流程'
 
@@ -763,6 +770,7 @@ export class Channels {
         relay: c.relay === true,
         relayRules: relayRulesOf(c),
         lead: c.lead ?? null,
+        replyTo: c.replyTo ?? null,
         leadRoute: c.leadRoute !== false,
         leadWake: c.leadWake !== false,
         leadDispatchOnly: c.leadDispatchOnly === true,
@@ -1115,6 +1123,8 @@ export class Channels {
       relayRules?: RelayRules
       /** 牵头成员（只有本机频道，docs/ui/channels-pipeline.md §8.3）：null 不启用 */
       lead?: string | null
+      /** 不带 @ 的话默认交给谁（只有本机频道，docs/ui/channels-simplify.md §5.2）：null 是牵头 */
+      replyTo?: unknown
       /** @ 一个 AI 派新活时先出计划（只有本机频道） */
       planFirst?: boolean
       /** 不带 @ 的简单活由牵头直接派（只有本机频道） */
@@ -1201,6 +1211,7 @@ export class Channels {
         throw new Error('牵头成员要选这个频道里本机的 AI 成员')
       c.lead = patch.lead
     }
+    if (patch.replyTo !== undefined) c.replyTo = this.cleanReplyTo(c, patch.replyTo)
     if (patch.planFirst !== undefined) c.planFirst = patch.planFirst === true
     if (patch.leadRoute !== undefined) c.leadRoute = patch.leadRoute === true
     if (patch.leadWake !== undefined) c.leadWake = patch.leadWake === true
@@ -1379,6 +1390,7 @@ export class Channels {
       ...c,
       memberIds: c.memberIds.filter(id => id !== memberId),
       ...(c.lead === memberId ? { lead: null } : {}),
+      ...(replyToOf(c) === memberId ? { replyTo: null } : {}),
     })
     for (const run of [...this.store.runs.values()])
       if (run.channelId === channelId && run.memberId === memberId && run.phase === 'waiting')
@@ -1429,6 +1441,7 @@ export class Channels {
           ...c,
           memberIds: c.memberIds.filter(id => id !== memberId),
           ...(c.lead === memberId ? { lead: null } : {}),
+          ...(replyToOf(c) === memberId ? { replyTo: null } : {}),
         })
     for (const [id, run] of this.store.runs) if (run.memberId === memberId) this.store.runs.delete(id)
     this.saveRuns()
@@ -1551,6 +1564,14 @@ export class Channels {
         ? input.replyToId
         : null
     const threadId = this.threadRoot(channelId, input.threadId)
+    // 只改这一条交给谁（docs/ui/channels-simplify.md §5.1）：note 只记一笔；选了成员等于这条 @ 了它
+    const pick = typeof input.route === 'string' && input.route ? input.route : null
+    const note = pick === 'note'
+    const picked = pick && !note ? pick : null
+    if (picked && !this.channelAgent(c, picked)) throw new Error('选的成员不在这个频道里')
+    // 正文里明写了 @ 哪个 AI 成员：按正文的，不按「改」选的
+    const parsed = parseMentions(text, members).filter(id => id !== SELF_ID)
+    const toPicked = !!picked && !parsed.some(id => this.member(id))
     const now = this.now()
     const id = randomUUID()
     const message: ChannelTextMessage = {
@@ -1564,7 +1585,7 @@ export class Channels {
       ...(via ? { chat: { via, root: id } } : {}),
       replyToId,
       ...(threadId ? { threadId } : {}),
-      mentions: only ? [only] : parseMentions(text, members).filter(id => id !== SELF_ID),
+      mentions: only ? [only] : toPicked ? [picked] : parsed,
     }
     const agents = (message.mentions ?? []).filter(id => this.member(id))
     // 讨论串里：@ 同一个成员 = 追加要求，不 @ 只是留言（docs/ui/channels-collab-v2.md §3）；引用卡片照旧，不 @ 也算追加要求。
@@ -1579,7 +1600,7 @@ export class Channels {
     const followReply =
       !!replied && (!threadId || agents.length > 0 || answering) && agents.every(id => id === replied.assigneeId)
     // 聊天里不 @ 谁、不是回卡片、不是补充提案：接着这条聊天上一次派的活（docs/ui/im-channel-ease.md §2 A）
-    const refining = !followReply && !agents.length ? this.refineTarget(c, message) : null
+    const refining = !note && !followReply && !agents.length ? this.refineTarget(c, message) : null
     const chatLast =
       via && !replied && !refining && !agents.length && !text.startsWith('/') ? this.chatLastTask(c, via) : null
     const target = replied ?? chatLast
@@ -1618,7 +1639,7 @@ export class Channels {
     } else if (!only && this.planTakes(c, message, agents)) {
       // @ 一个 AI 派新活：先让它出计划，商量好、点开工才动手
       planning = true
-      void this.mentionPlan(c, message, agents[0])
+      void this.mentionPlan(c, message, agents[0], toPicked)
     } else for (const id of agents) tasks.push(this.newTask(c, message, id, replyToId ?? threadId))
     // 没派给任何人的需求：交给牵头成员（docs/ui/channels-pipeline.md §8.3）
     // 有份提案在商量：不带 @ 的话（或回复提案卡）交给拆它的成员接着改，不另开、不派活
@@ -1635,10 +1656,16 @@ export class Channels {
         this.pushMessage(message)
       }
       const refined = open ? this.refineTakes(c, message, draft) : null
+      // 不是补充：交给频道的「默认谁接」（牵头 / 某个成员 / 没人接，docs/ui/channels-simplify.md §5.2），和预演同一个判断
+      const fallback = refined ? null : this.defaultRoute(c, message, note)
       if (refined) root = refined.chat?.root ?? null
-      else if (this.leadTakes(c, message)) {
+      else if (fallback?.kind === 'lead') {
         root = id
         void this.leadPlan(c, message)
+      } else if (fallback?.kind === 'member') {
+        root = id
+        if (fallback.plan) void this.mentionPlan(c, message, fallback.memberId, true)
+        else tasks.push(this.newTask(c, message, fallback.memberId, null))
       }
     }
     this.changed()
@@ -5208,18 +5235,6 @@ export class Channels {
   private readonly turnEnded = new Set<string>()
 
   /**
-   * 这条消息交给牵头成员（docs/ui/channels-pipeline.md §8.3）：主时间线、不带 @、不是斜杠命令、够长。
-   * 牵头正在拆别的、手上有活时也交给它：另开一张卡排在后面，不并进上一份提案（那份只认 refineTarget 的情况）
-   */
-  private leadTakes(c: StoredChannel, m: ChannelTextMessage): boolean {
-    const text = m.text.trim()
-    if (!c.lead || !this.flowMemberCheck(c)(c.lead)?.local) return false
-    // 聊天发来的不要字数下限：手机上常常就回一句「继续」「再改一下」（docs/ui/im-channel-ease.md §2 A）
-    const short = text.length < LEAD_MIN_CHARS && !m.chat
-    return !(m.mentions?.length || m.threadId || m.replyToId || short || text.startsWith('/'))
-  }
-
-  /**
    * 不带 @ 的话算不算对一份提案的补充：你回复的就是这张还在拟、还是草稿的提案卡；
    * 或者主时间线上最新的一条属于这样一份提案（提案卡、拟它的任务卡、拟计划成员的回复、你之前的补充、你对它的回答）。
    * 早就滚上去的旧提案不再接话，照常交给牵头另开
@@ -5317,6 +5332,101 @@ export class Channels {
     return !!this.flowMemberCheck(c)(agents[0])?.local
   }
 
+  /** 检查界面传来的「默认谁接」：null 是牵头；成员要是这个频道里的 AI 成员 */
+  private cleanReplyTo(c: StoredChannel, raw: unknown): ChannelReplyTo | null {
+    if (raw === null) return null
+    const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+    if (r.kind === 'mention') return { kind: 'mention' }
+    if (r.kind === 'member' && typeof r.memberId === 'string' && this.channelAgent(c, r.memberId))
+      return { kind: 'member', memberId: r.memberId }
+    throw new Error('默认交给的成员要是这个频道里的 AI 成员')
+  }
+
+  /** 这个频道里的 AI 成员 */
+  private channelAgent(c: StoredChannel, id: string): boolean {
+    return id !== SELF_ID && c.memberIds.includes(id) && !!this.member(id)
+  }
+
+  /**
+   * 不带 @、不是回卡片、不是补充提案的话交给谁（docs/ui/channels-simplify.md §5.2）：频道的「默认谁接」，
+   * 没写是牵头（docs/ui/channels-pipeline.md §8.3）。主时间线、不是斜杠命令、够长才交；note 是这一条选了只记一笔。
+   * 牵头正在拆别的、手上有活时也交给它：另开一张卡排在后面，不并进上一份提案（那份只认 refineTarget 的情况）
+   */
+  private defaultRoute(c: StoredChannel, m: ChannelTextMessage, note: boolean): ChannelRoute {
+    const none = (why: ChannelRouteNone): ChannelRoute => ({ kind: 'none', why })
+    const text = m.text.trim()
+    // 聊天发来的不要字数下限：手机上常常就回一句「继续」「再改一下」（docs/ui/im-channel-ease.md §2 A）
+    const short = text.length < LEAD_MIN_CHARS && !m.chat
+    if (note) return none('note')
+    if (m.threadId) return none('thread')
+    if (m.replyToId) return none('reply')
+    if (text.startsWith('/')) return none('slash')
+    const to = c.replyTo
+    if (to?.kind === 'mention') return none('mention')
+    if (to?.kind === 'member' && this.channelAgent(c, to.memberId)) {
+      if (short) return none('short')
+      return { kind: 'member', memberId: to.memberId, plan: this.planTakes(c, m, [to.memberId]) }
+    }
+    if (!c.lead || !this.flowMemberCheck(c)(c.lead)?.local) return none('noLead')
+    if (short) return none('short')
+    return { kind: 'lead', memberId: c.lead }
+  }
+
+  /**
+   * 输入框上方的「交给：」（docs/ui/channels-simplify.md §5.1）：按发送时同样的判断（replyTask、refineTarget、planTakes、
+   * defaultRoute）算这条会交给谁，不写盘。团队频道不算（输入框有自己的派活预告）
+   */
+  route(
+    channelId: string,
+    input: { text?: unknown; replyToId?: unknown; threadId?: unknown; route?: unknown },
+  ): ChannelRoute {
+    const c = this.channel(channelId)
+    const text = typeof input?.text === 'string' ? input.text.trim() : ''
+    const list = this.store.messages.get(channelId) ?? []
+    const pick = typeof input?.route === 'string' && input.route ? input.route : null
+    const note = pick === 'note'
+    const picked = pick && !note && this.channelAgent(c, pick) ? pick : null
+    const threadId = this.threadRoot(channelId, input?.threadId)
+    const replyToId =
+      typeof input?.replyToId === 'string' && list.some(m => m.id === input.replyToId) ? input.replyToId : null
+    // 和 post 一样：正文里明写了 @ 哪个 AI 成员就按正文的
+    const parsed = parseMentions(text, this.channelMembers(c)).filter(id => id !== SELF_ID)
+    const toPicked = !!picked && !parsed.some(id => this.member(id))
+    const m: ChannelTextMessage = {
+      kind: 'message',
+      id: `route-${channelId}`,
+      channelId,
+      at: this.now(),
+      authorId: SELF_ID,
+      text,
+      format: 'plain',
+      replyToId,
+      ...(threadId ? { threadId } : {}),
+      mentions: toPicked ? [picked] : parsed,
+    }
+    const agents = (m.mentions ?? []).filter(id => this.member(id))
+    // 和 post 一样：串里 @ 同一个成员 = 追加，不 @ 只是留言，等你决定时不 @ 也是回答；引用卡片不 @ 也算追加
+    const replied = this.replyTask(channelId, threadId ?? replyToId)
+    const answer =
+      !!replied && !!threadId && !agents.length && !this.landLocked(replied) && awaitsDecision(list, replied, SELF_ID)
+    const follow =
+      !!replied && (!threadId || agents.length > 0 || answer) && agents.every(id => id === replied.assigneeId)
+    if (replied && follow)
+      return this.landLocked(replied)
+        ? { kind: 'none', why: 'locked' }
+        : { kind: 'follow', memberId: replied.assigneeId, title: replied.title, answer }
+    if (agents.length)
+      return {
+        kind: 'members',
+        memberIds: agents,
+        plan: this.planTakes(c, m, agents),
+        ...(toPicked ? { picked: true } : {}),
+      }
+    const draft = note ? null : this.refineTarget(c, m)
+    if (draft) return { kind: 'refine', memberId: draft.flow.planner!.memberId, title: draft.flow.title.slice(0, 80) }
+    return this.defaultRoute(c, m, note)
+  }
+
   /** 计划标题：去掉开头的 @成员（「@GPT 帮我做个数据中心」→「帮我做个数据中心」） */
   private titleWithoutMentions(c: StoredChannel, text: string): string {
     const plain = splitMentions(text, this.channelMembers(c))
@@ -5328,11 +5438,14 @@ export class Channels {
     return plain || text
   }
 
-  /** 被 @ 的成员先拟计划（和牵头拆同一条路）：出的是草稿，点开工才派活；只是问题时它直接回答 */
-  private async mentionPlan(c: StoredChannel, m: ChannelTextMessage, memberId: string): Promise<void> {
+  /**
+   * 被 @ 的成员先拟计划（和牵头拆同一条路）：出的是草稿，点开工才派活；只是问题时它直接回答。
+   * whole：这条话本身就是需求（这一条选了交给它、频道默认交给它，docs/ui/channels-simplify.md §5），不往前找
+   */
+  private async mentionPlan(c: StoredChannel, m: ChannelTextMessage, memberId: string, whole = false): Promise<void> {
     // 只发了「@GPT」：需求在你前面刚说的几句里（「我想设计一个数据中心」→「@GPT」），一起交给它
     const own = this.titleWithoutMentions(c, m.text)
-    const before = own === m.text.trim() || !own ? this.recentOwnLines(c, m) : []
+    const before = !whole && (own === m.text.trim() || !own) ? this.recentOwnLines(c, m) : []
     const request = [...before, m.text].join('\n')
     const title = own && own !== m.text.trim() ? own : before.join(' ') || own
     try {

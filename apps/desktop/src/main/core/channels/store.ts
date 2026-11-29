@@ -7,7 +7,13 @@
 import { randomUUID } from 'node:crypto'
 import { appendFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { AgentConfig, ChannelAttachments, ChannelMessage, ChannelTask } from '../../../shared/types/channels'
+import type {
+  AgentConfig,
+  ChannelAttachments,
+  ChannelMessage,
+  ChannelReplyTo,
+  ChannelTask,
+} from '../../../shared/types/channels'
 import type { TaskRun } from './tracker'
 
 import type {
@@ -44,6 +50,8 @@ export interface StoredChannel {
   relayRules?: RelayRules
   /** 牵头成员（docs/ui/channels-pipeline.md §8.3）；旧数据没有（= 不启用） */
   lead?: string | null
+  /** 不带 @ 的话默认交给谁（docs/ui/channels-simplify.md §5.2）；旧数据没有（= 牵头） */
+  replyTo?: ChannelReplyTo | null
   /** 不带 @ 的简单活由牵头直接派（docs/ui/channels-auto-route.md）；旧数据没有（= 开） */
   leadRoute?: boolean
   /** 成员交回结果时叫牵头（docs/multica-learn.md §11.2）；旧数据没有（= 开） */

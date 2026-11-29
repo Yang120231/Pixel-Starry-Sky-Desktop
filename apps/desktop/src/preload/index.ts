@@ -570,6 +570,7 @@ const channels: ChannelsBridge = {
   unshare: id => call('channels:unshare', id),
   side: id => call('channels:side', id),
   post: (id, input) => call('channels:post', id, input),
+  route: (id, input) => call('channels:route', id, input),
   attachments: (id, messageId) => call('channels:attachments', id, messageId),
   generateImage: input => call('channels:generateImage', input),
   cancelImage: id => call('channels:cancelImage', id),
