@@ -289,6 +289,22 @@ describe('Codex 经网关：模型目录（§2.3.1）', () => {
     return JSON.parse(readFileSync(path.replace(/\\\\/g, '\\'), 'utf8'))
   }
 
+  it('子智能体要用的模型（docs/ui/codex-subagent-model.md §10）：自带目录没有的补一项，有的、主模型本身不重复', () => {
+    const bundled = [{ slug: 'gpt-5', context_window: 272_000, max_context_window: 272_000 }]
+    // 主模型在自带目录里、本来不用生成：只因为要补子智能体模型才生成
+    const own = catalogWith(bundled, 'gpt-5', null, null, 'P', { extraModels: ['gpt-5', 'sol', 'sol'] })!.models
+    expect(own.map(m => m.slug)).toEqual(['gpt-5', 'sol'])
+    expect(own[1]).toEqual(fallbackEntry('sol', FALLBACK_WINDOW, 'P'))
+    expect(catalogWith(bundled, 'gpt-5', null, null, 'P', { extraModels: ['gpt-5'] })).toBeNull()
+    // 主模型也不在：主模型一项、再补子智能体模型；没有提示词资料补不了
+    expect(catalogWith(bundled, 'astra', null, null, 'P', { extraModels: ['sol'] })!.models.map(m => m.slug)).toEqual([
+      'gpt-5',
+      'astra',
+      'sol',
+    ])
+    expect(catalogWith(bundled, 'gpt-5', null, null, null, { extraModels: ['sol'] })).toBeNull()
+  })
+
   it('自带目录有的模型：不超上限不生成，超了复制这一项改窗口；没有的加一项默认资料', () => {
     const bundled = [{ slug: 'gpt-5', context_window: 272_000, max_context_window: 272_000, extra: 1 }]
     expect(catalogWith(bundled, 'gpt-5', 200_000, null, 'P')).toBeNull()

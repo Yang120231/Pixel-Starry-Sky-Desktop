@@ -5,6 +5,23 @@ import { officialPrice, type ContextWindows, type SessionRecord } from '@pixelsk
 /** 自定义 API 的 Codex 会话：宿主把接口里这个模型填的窗口经环境变量带过来 */
 export const CODEX_WINDOW_ENV = 'PIXELSKY_CODEX_CONTEXT_WINDOW'
 
+/**
+ * 经平台线路 / 自定义接口的 Codex 会话：宿主把这条线路有哪些模型（JSON 数组）经环境变量带过来，
+ * 子智能体模型和 Agnes 候选按它核对（docs/ui/codex-subagent-model.md §10）；不传给 Codex
+ */
+export const CODEX_ROUTE_MODELS_ENV = 'PIXELSKY_CODEX_ROUTE_MODELS'
+
+/** 读 CODEX_ROUTE_MODELS_ENV；没有或格式不对时 null */
+export function parseRouteModels(raw: string | undefined): string[] | null {
+  if (!raw) return null
+  try {
+    const list: unknown = JSON.parse(raw)
+    return Array.isArray(list) ? list.filter((m): m is string => typeof m === 'string' && !!m) : null
+  } catch {
+    return null
+  }
+}
+
 export interface CodexContextInput {
   record: Pick<SessionRecord, 'platform' | 'provider'>
   /** 这个会话要用的模型；默认模型时是 Codex 报的当前模型，还不知道时为 null */

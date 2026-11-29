@@ -472,6 +472,7 @@ export class CodexAdapter implements EngineAdapter {
       rejectAsk: () => (this.askRejected = true),
       ...(this.opts.launchOptions?.() ?? { askQuestions: true }),
       defaultModel: () => this.catalogCache?.currentModel ?? null,
+      ownModels: () => this.catalogCache?.models?.map(m => m.id) ?? null,
       knownWindows: this.knownWindows,
       modelCatalog: (model, window, auto, extras) =>
         this.modelCatalog.file(

@@ -178,6 +178,8 @@ export function platformGateway(options: {
   routeModels?: (groupId: string) => Promise<string[]>
   /** Codex 自动审核用的模型（设置 › Codex，docs/ui/codex-auto-review-model.md）；null 跟随对话模型 */
   reviewModel?: () => string | null
+  /** Codex 子智能体会用的模型（设置里指定的、Agnes 候选，docs/ui/codex-subagent-model.md §10）：分组里有就放行 */
+  subagentModels?: () => readonly string[]
   /** 自定义 API：按 id 取接口配置（带真实 Key） */
   provider?: (id: string) => ResolvedProvider | null
   /** 直接发往自定义接口的 fetch（测试时替换） */
@@ -753,18 +755,25 @@ export function platformGateway(options: {
       // 分组里没有直接换成对话模型。别的模型照旧拒绝
       let reviewFallback: string | null = null
       if (responses && (!parsed.model || (record.model && parsed.model !== record.model))) {
-        const back = reviewRetryModel(record, parsed.model)
-        if (!back) {
+        const groupModels = () =>
+          (options.routeModels?.(platform.groupId) ?? Promise.resolve([])).catch(() => [] as string[])
+        // Codex 子智能体用设置里指定的模型、Agnes 候选：分组里有就照发（docs/ui/codex-subagent-model.md §10）
+        const subagent =
+          record.engine === 'codex' &&
+          typeof parsed.model === 'string' &&
+          (options.subagentModels?.() ?? []).includes(parsed.model) &&
+          (await groupModels()).includes(parsed.model)
+        const back = subagent ? null : reviewRetryModel(record, parsed.model)
+        if (!subagent && !back) {
           fail(403, '请求模型与当前平台会话不一致')
           return
         }
-        const models = await (options.routeModels?.(platform.groupId) ?? Promise.resolve([])).catch(
-          () => [] as string[],
-        )
-        if (models.includes(String(parsed.model))) reviewFallback = back
-        else {
-          log.info('自动审核模型不在这个分组里，改用对话模型', { ...trace(), model: parsed.model })
-          body = JSON.stringify({ ...parsed, model: back })
+        if (back) {
+          if ((await groupModels()).includes(String(parsed.model))) reviewFallback = back
+          else {
+            log.info('自动审核模型不在这个分组里，改用对话模型', { ...trace(), model: parsed.model })
+            body = JSON.stringify({ ...parsed, model: back })
+          }
         }
       }
       const headers = new Headers({

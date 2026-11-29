@@ -1129,6 +1129,7 @@ describe('Codex 自动审核用的模型（docs/ui/codex-auto-review-model.md）
   const start = async (opts: {
     review: string | null
     models: string[]
+    subagents?: string[]
     upstream: (body: { model: string }) => Response
     record?: Partial<SessionRecord>
     provider?: ResolvedProvider
@@ -1152,6 +1153,7 @@ describe('Codex 自动审核用的模型（docs/ui/codex-auto-review-model.md）
       record: () => record,
       account: () => 'user',
       reviewModel: () => opts.review,
+      subagentModels: () => opts.subagents ?? [],
       routeModels: async () => opts.models,
       requestContext: () => (id, model, chargeId) => {
         if (!chargeId) tracked.push([id, model])
@@ -1179,6 +1181,20 @@ describe('Codex 自动审核用的模型（docs/ui/codex-auto-review-model.md）
     expect((await t.send('codex-auto-review')).status).toBe(200)
     expect((await t.send('gpt-6-luna')).status).toBe(403)
     expect(t.sent).toEqual(['codex-auto-review'])
+  })
+
+  it('子智能体模型（设置里指定的、Agnes 候选，docs/ui/codex-subagent-model.md §10）：分组里有就照发，没有的照旧 403', async () => {
+    const t = await start({
+      review: null,
+      models: ['gpt-6.2-astra', 'gpt-6-sol'],
+      subagents: ['gpt-6-sol', 'gpt-6-terra'],
+      upstream: ok,
+    })
+    expect((await t.send('gpt-6-sol')).status).toBe(200)
+    expect((await t.send('gpt-6-terra')).status).toBe(403)
+    expect((await t.send('gpt-6-luna')).status).toBe(403)
+    expect(t.sent).toEqual(['gpt-6-sol'])
+    expect(t.tracked.map(([, m]) => m)).toEqual(['gpt-6-sol'])
   })
 
   it('没设审核模型：审核请求不是对话模型就照旧拒绝（Codex 不该再发别的模型）', async () => {

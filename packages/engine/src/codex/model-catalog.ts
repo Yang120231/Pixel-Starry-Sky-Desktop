@@ -105,6 +105,11 @@ export interface CatalogExtras {
    * 不写的话 Codex 拿到目录文件后会改用自带目录里隐藏的 codex-auto-review（实测 0.169），经网关的线路上没有它
    */
   reviewModel?: string | null
+  /**
+   * 经网关时子智能体会用到、线路里也有的模型（docs/ui/codex-subagent-model.md §10）：自带目录里没有的补一项，
+   * Codex 才知道它的窗口和强度档
+   */
+  extraModels?: readonly string[]
 }
 
 /** 按 asyncAsk 增删目录项的 send_user_message_async，无变化时返回原引用 */
@@ -163,15 +168,24 @@ export function catalogWith(
     ...withAsyncAsk(ultrafast ? withUltrafast(entry) : entry, extras.asyncAsk),
     auto_review_model_override: review,
   })
+  // 子智能体要用、自带目录里没有的模型：照默认资料补一项（没有提示词资料时补不了）
+  const added: CatalogModel[] = instructions
+    ? [...new Set(extras.extraModels ?? [])]
+        .filter(id => id !== model && !bundled.some(m => m.slug === id))
+        .map(id => ({
+          ...fallbackEntry(id, FALLBACK_WINDOW, instructions, extras.images),
+          ...reasoningFromSibling(bundled, id),
+        }))
+    : []
   const own = bundled.find(m => m.slug === model)
   if (own) {
     const max = own.max_context_window ?? own.context_window ?? FALLBACK_WINDOW
     const wider = !!window && window > max
     const asyncChanged = withAsyncAsk(own, extras.asyncAsk) !== own
-    // 不给目录文件时 Codex 的自动审核本来就用对话的模型：只有窗口变宽、开 Ultrafast、换审核模型或改异步提问能力时才生成
-    if (!wider && !ultrafast && review === model && !asyncChanged) return null
+    // 不给目录文件时 Codex 的自动审核本来就用对话的模型：只有窗口变宽、开 Ultrafast、换审核模型、改异步提问能力或要补子智能体模型时才生成
+    if (!wider && !ultrafast && review === model && !asyncChanged && !added.length) return null
     const changed = decorate(wider ? { ...own, context_window: window, max_context_window: window } : own)
-    return { models: bundled.map(m => (m === own ? changed : m)) }
+    return { models: [...bundled.map(m => (m === own ? changed : m)), ...added] }
   }
   if (!instructions) return null
   return {
@@ -181,6 +195,7 @@ export function catalogWith(
         ...fallbackEntry(model, window ?? auto ?? FALLBACK_WINDOW, instructions, extras.images),
         ...reasoningFromSibling(bundled, model),
       }),
+      ...added,
     ],
   }
 }

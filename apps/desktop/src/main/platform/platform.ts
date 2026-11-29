@@ -18,6 +18,7 @@ import { localRoot } from '../app/data-dir'
 import { officialPrice, type EngineId, type SessionRecord } from '@pixelsky/protocol'
 import {
   CLAUDE_COMPACT_MARKER,
+  CODEX_ROUTE_MODELS_ENV,
   CODEX_WINDOW_ENV,
   logger,
   LONG_CONTEXT_ENV,
@@ -367,6 +368,8 @@ export async function initPlatform(
   pixelPlatformWindows: () => Record<string, number> = () => ({}),
   /** 设置 › Codex 自动审核用的模型（docs/ui/codex-auto-review-model.md）；null 跟随对话模型 */
   codexReviewModel: () => string | null = () => null,
+  /** 设置里 Codex 子智能体会用的模型（指定的、Agnes 候选，docs/ui/codex-subagent-model.md §10）：经平台线路时放行 */
+  codexSubagentModels: () => readonly string[] = () => [],
 ): Promise<(record: SessionRecord) => NodeJS.ProcessEnv> {
   clearGatewaySettings(join(localRoot(), 'gateway'))
   // 重启后续接的会话要在界面读分组目录之前选协议：先用上次存的，登录后再读一次新的
@@ -449,6 +452,7 @@ export async function initPlatform(
     compaction,
     routeModels,
     reviewModel: codexReviewModel,
+    subagentModels: codexSubagentModels,
     provider: id => providers?.resolve(id) ?? null,
     rewrite: async (body, models) => {
       const model = compactModel()
@@ -592,9 +596,15 @@ export async function initPlatform(
     if (record.engine === 'codex') {
       // 自定义 API 里这个模型填的上下文窗口，Codex 启动时带上（GitHub #20）；换模型时宿主会重启进程、重新取
       const window = provider?.models.find(m => m.id === record.model)?.contextWindow
+      // 这条线路有哪些模型：子智能体模型和 Agnes 候选按它核对（docs/ui/codex-subagent-model.md §10）；
+      // 分组列表还没读到时是空表，子智能体跟着主会话
+      const models = provider
+        ? provider.models.map(m => m.id)
+        : (groupModels.get(record.platform!.groupId) ?? []).filter(m => platformModelSupportsEngine(m, 'codex'))
       return {
         PIXELSKY_CODEX_BASE_URL: `http://127.0.0.1:${address.port}/v1`,
         PIXELSKY_CODEX_TOKEN: entry.secret,
+        [CODEX_ROUTE_MODELS_ENV]: JSON.stringify(models),
         ...(window ? { [CODEX_WINDOW_ENV]: String(window) } : {}),
       }
     }

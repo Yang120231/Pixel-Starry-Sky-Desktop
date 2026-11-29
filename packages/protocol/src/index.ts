@@ -2,6 +2,7 @@ export { SUBAGENT_EFFORTS, subagentEffort, parseSubagentOverrides, type Subagent
 export {
   ADVISOR_DIFFICULTIES,
   MAX_ADVISOR_EXTRA_MODELS,
+  codexSubagentModels,
   parseSubagentAdvisor,
   type AdvisorDifficulty,
   type SubagentAdvisor,

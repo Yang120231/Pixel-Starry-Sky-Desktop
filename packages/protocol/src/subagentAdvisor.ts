@@ -15,6 +15,20 @@ export interface SubagentAdvisor {
   models: [string | null, string | null, string | null, (string | null)?]
 }
 
+/**
+ * Codex 子智能体可能用到的模型（docs/ui/codex-subagent-model.md §10）：设置里指定的模型、Agnes 各档和额外候选。
+ * 经平台线路 / 自定义接口时，网关按它放行子智能体的请求，启动时也按它把线路里有的补进模型目录
+ */
+export function codexSubagentModels(o: {
+  subagentModel?: string | null
+  subagentAdvisor?: SubagentAdvisor | null
+}): string[] {
+  const a = o.subagentAdvisor
+  return [
+    ...new Set([o.subagentModel, ...(a?.models ?? []), ...(a?.extraModels ?? [])].filter((m): m is string => !!m)),
+  ]
+}
+
 export function parseSubagentAdvisor(value: unknown): SubagentAdvisor | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const { evaluator, models, evaluatorPicksModel, extraModels, dispatchMode } = value as Record<string, unknown>

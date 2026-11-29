@@ -12,7 +12,7 @@ import { dataRoot, localRoot } from '../app/data-dir'
 import * as ipc from '../ipc/guard'
 import { nativeText, windowLocale } from '../app/ui-language'
 import { EngineHost } from '@pixelsky/engine'
-import { ENGINES, isChatProject, type HostEvent, type SessionRecord } from '@pixelsky/protocol'
+import { ENGINES, codexSubagentModels, isChatProject, type HostEvent, type SessionRecord } from '@pixelsky/protocol'
 import type { AppContext } from '../app/context'
 import { platformCalls, platformCharges, accountCalls, accountSummary } from '../platform/billing'
 import { onAccountChange, signedInEmail } from '../account/account'
@@ -88,6 +88,10 @@ export async function initEngine(ctx: AppContext): Promise<void> {
     () => subagents.get(),
     () => ctx.engine?.engineConfig().pixel.contextWindows.platform ?? {},
     () => ctx.engine?.engineConfig().codex.autoReviewModel ?? null,
+    () => {
+      const codex = ctx.engine?.engineConfig().codex
+      return codex ? codexSubagentModels(codex) : []
+    },
   )
   // 对话历史 MCP 服务：第一次有换过引擎的对话要派发消息时才启动
   const history = historyServer(ctx)

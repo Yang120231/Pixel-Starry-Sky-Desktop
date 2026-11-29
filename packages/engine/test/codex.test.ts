@@ -1689,13 +1689,15 @@ describe('Codex app-server adapter', () => {
   })
 
   it('子智能体指定了模型 / 强度：启动带 agents.default_subagent_*，主会话的模型不变；没指定时不带', async () => {
-    const { session, messages, launches } = setup(50, { launch: { subagentModel: 'fake-mini', subagentEffort: 'low' } })
+    const { session, messages, launches } = setup(50, {
+      launch: { subagentModel: 'fake-plain', subagentEffort: 'low' },
+    })
     await host!.send(session.id, '派活')
     await wait(() => host!.open(session.id).state === 'idle')
     expect(launches().at(-1)).toEqual(
       expect.arrayContaining([
         '-c',
-        'agents.default_subagent_model="fake-mini"',
+        'agents.default_subagent_model="fake-plain"',
         '-c',
         'agents.default_subagent_reasoning_effort="low"',
       ]),
@@ -1707,17 +1709,60 @@ describe('Codex app-server adapter', () => {
     await host!.send(plain.session.id, '派活')
     await wait(() => host!.open(plain.session.id).state === 'idle')
     expect(plain.launches().at(-1)!.join(' ')).not.toContain('default_subagent')
-    // 经网关（自定义接口 / 平台）：模型名来自自己登录的目录，那边不一定有，不带
+    // 自有登录、目录里没有这个模型（设置页的下拉合并了别的来源）：不带，提示一次
+    await host!.shutdown()
+    host = undefined
+    const missing = setup(50, { launch: { subagentModel: 'fake-mini', subagentEffort: 'low' } })
+    await host!.send(missing.session.id, '派活')
+    await wait(() => host!.open(missing.session.id).state === 'idle')
+    expect(missing.launches().at(-1)!.join(' ')).not.toContain('default_subagent')
+    expect(
+      host!
+        .open(missing.session.id)
+        .items.some(i => i.kind === 'notice' && i.text.includes('fake-mini 不在这条线路里')),
+    ).toBe(true)
+    // 经网关（自定义接口 / 平台）、线路里没有这个模型（docs/ui/codex-subagent-model.md §10）：不带，会话里提示一次
     await host!.shutdown()
     host = undefined
     const gateway = setup(50, {
-      env: { PIXELSKY_CODEX_BASE_URL: 'http://127.0.0.1:9/v1', PIXELSKY_CODEX_TOKEN: 'tok' },
+      env: {
+        PIXELSKY_CODEX_BASE_URL: 'http://127.0.0.1:9/v1',
+        PIXELSKY_CODEX_TOKEN: 'tok',
+        PIXELSKY_CODEX_ROUTE_MODELS: JSON.stringify(['fake-codex']),
+      },
       launch: { subagentModel: 'fake-mini', subagentEffort: 'low' },
     })
     await host!.update(gateway.session.id, { provider: { id: 'my-api' } })
     await host!.send(gateway.session.id, '派活')
     await wait(() => host!.open(gateway.session.id).state === 'idle')
     expect(gateway.launches().at(-1)!.join(' ')).not.toContain('default_subagent')
+    const skipped = () =>
+      host!.open(gateway.session.id).items.filter(i => i.kind === 'notice' && i.text.includes('不在这条线路里'))
+    expect(skipped()).toHaveLength(1)
+    expect(skipped()[0]).toMatchObject({ level: 'info', text: expect.stringContaining('fake-mini') })
+    await host!.send(gateway.session.id, '再派一次')
+    await wait(() => host!.open(gateway.session.id).state === 'idle')
+    expect(skipped()).toHaveLength(1)
+  })
+  it('经网关、线路里有指定的子智能体模型：照样带上（docs/ui/codex-subagent-model.md §10）', async () => {
+    const { session, launches } = setup(50, {
+      env: {
+        PIXELSKY_CODEX_BASE_URL: 'http://127.0.0.1:9/v1',
+        PIXELSKY_CODEX_TOKEN: 'tok',
+        PIXELSKY_CODEX_ROUTE_MODELS: JSON.stringify(['fake-codex', 'fake-mini']),
+      },
+      launch: { subagentModel: 'fake-mini', subagentEffort: 'low' },
+    })
+    await host!.update(session.id, { provider: { id: 'my-api' } })
+    await host!.send(session.id, '派活')
+    await wait(() => host!.open(session.id).state === 'idle')
+    expect(launches().at(-1)).toEqual(
+      expect.arrayContaining([
+        'agents.default_subagent_model="fake-mini"',
+        'agents.default_subagent_reasoning_effort="low"',
+      ]),
+    )
+    expect(host!.open(session.id).items.some(i => i.kind === 'notice' && i.text.includes('不在这条线路里'))).toBe(false)
   })
   it('Agnes asks the selected evaluator, advises only a catalog worker, and leaves the main model unchanged', async () => {
     const { adapter, session, messages } = setup(50, {
@@ -1932,6 +1977,32 @@ describe('Codex app-server adapter', () => {
         .items.some(i => i.kind === 'assistant' && i.text.includes('dispatch decision: fake-plain')),
     )
     expect(evaluate).not.toHaveBeenCalled()
+  })
+
+  it('Agnes 强制档经自定义接口也起：候选按线路的模型表，评估按本机规则不调评估模型（docs/ui/codex-subagent-model.md §10）', async () => {
+    const { session, adapter } = setup(60_000, {
+      env: {
+        FAKE_AGNES_DISPATCH_TRUSTED: '1',
+        PIXELSKY_CODEX_BASE_URL: 'http://127.0.0.1:9/v1',
+        PIXELSKY_CODEX_TOKEN: 'tok',
+        PIXELSKY_CODEX_ROUTE_MODELS: JSON.stringify(['fake-codex', 'fake-plain']),
+      },
+      launch: {
+        subagentAdvisor: { evaluator: 'fake-plain', dispatchMode: 'force', models: [null, 'fake-plain', null] },
+      },
+    })
+    const evaluate = vi.spyOn(adapter, 'oneShot')
+    await host!.update(session.id, { provider: { id: 'my-api' } })
+    await host!.send(session.id, 'test native delegation')
+    await wait(() =>
+      host!
+        .open(session.id)
+        .items.some(i => i.kind === 'assistant' && i.text.includes('dispatch decision: fake-plain')),
+    )
+    expect(evaluate).not.toHaveBeenCalled()
+    expect(host!.open(session.id).items.some(i => i.kind === 'notice' && i.text.includes('Agnes 强制派遣未启动'))).toBe(
+      false,
+    )
   })
 
   it('refuses an Agnes force-mode turn when the native dispatch hook is not trusted', async () => {

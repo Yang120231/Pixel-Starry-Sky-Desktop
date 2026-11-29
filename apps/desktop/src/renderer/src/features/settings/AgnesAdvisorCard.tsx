@@ -2,11 +2,13 @@ import { useState } from 'react'
 import { ChevronDown, ChevronUp, X } from 'lucide-react'
 import { ADVISOR_DIFFICULTIES, MAX_ADVISOR_EXTRA_MODELS, type SubagentAdvisor } from '@pixelsky/protocol'
 import { bridge, useEngineState } from '@/features/engine'
-import { useEngineCatalog } from '@/features/engine/catalog'
 import { channelModelDetail, modelRoleGuide } from '@/features/model-channels/modelRoleGuide'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '@/i18n/core'
 import { Segmented, Select, Switch } from '@/ui'
+import { sourceReach } from './codexSources'
+import { sourcesHint, useCodexModels } from './CodexSubagentCard'
+import { SourceReachList } from './SourceReachList'
 
 type DispatchChoice = 'suggest' | 'force'
 
@@ -27,7 +29,8 @@ export function AgnesAdvisorCard() {
   useI18n()
   const config = useEngineState(s => s.config?.codex ?? null)
   const modelDetails = useEngineState(s => s.modelDetails)
-  const models = useEngineCatalog('codex')?.models ?? []
+  // 自有目录 + 平台线路 + 自定义接口的模型（docs/ui/codex-subagent-model.md §10）；评估模型只在自有登录里用，仍按自有目录
+  const { own: ownModels, sources, models } = useCodexModels()
   const advisor = config?.subagentAdvisor ?? null
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -45,7 +48,8 @@ export function AgnesAdvisorCard() {
   const dispatchMode: DispatchChoice = advisor?.dispatchMode === 'force' ? 'force' : 'suggest'
   const extraModels = advisor?.extraModels ?? []
   const configuredTierModels = new Set((advisor?.models ?? []).filter((id): id is string => !!id))
-  const extraCandidates = models.filter(m => !configuredTierModels.has(m.id) && !extraModels.includes(m.id))
+  // 额外候选只给独立评估模型看，评估只在自有登录里跑：按自有目录
+  const extraCandidates = ownModels.filter(m => !configuredTierModels.has(m.id) && !extraModels.includes(m.id))
 
   return (
     <section className="rounded-xl bg-surface shadow-sm" data-setting-title={tr('subagentRoute.advisor.title')}>
@@ -116,7 +120,7 @@ export function AgnesAdvisorCard() {
                 }
                 options={[
                   { value: '', label: tr('subagentRoute.advisor.local') },
-                  ...models.map(m => ({
+                  ...ownModels.map(m => ({
                     value: m.id,
                     label: m.label || m.id,
                     description: guide(m.id)?.evaluator,
@@ -158,7 +162,8 @@ export function AgnesAdvisorCard() {
                           { value: '', label: tr('subagentRoute.advisor.noAdvice') },
                           ...models.map(m => ({
                             value: m.id,
-                            label: m.label || m.id,
+                            label: m.label,
+                            hint: sourcesHint(m),
                             description: guide(m.id)?.main,
                           })),
                         ]}
@@ -167,6 +172,20 @@ export function AgnesAdvisorCard() {
                   )
                 })}
               </div>
+
+              {/* 各来源有没有候选（docs/ui/codex-subagent-model.md §10） */}
+              {configuredTierModels.size > 0 && (
+                <div className="-mx-4 mt-3">
+                  <SourceReachList
+                    agnes
+                    title={tr('subagentRoute.reach.agnesTitle')}
+                    rows={sourceReach(
+                      [...configuredTierModels].filter((m): m is string => !!m),
+                      sources,
+                    )}
+                  />
+                </div>
+              )}
 
               {/* 进阶折叠区：仅选独立评估模型时显示 */}
               {advisor.evaluator && (

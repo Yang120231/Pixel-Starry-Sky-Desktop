@@ -26,6 +26,16 @@ vi.mock('@/features/engine', () => ({
     }),
 }))
 
+// 平台线路、自定义接口（docs/ui/codex-subagent-model.md §10）：这里没登录、没有接口
+vi.mock('@/features/account/platform', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  usePlatformCatalog: () => ({ email: null, groups: [], loaded: true, error: null }),
+}))
+vi.mock('@/features/account/providers', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useProviders: () => ({ providers: [], loaded: true }),
+}))
+
 vi.mock('@/features/engine/catalog', () => ({
   useEngineCatalog: () => ({
     models: [

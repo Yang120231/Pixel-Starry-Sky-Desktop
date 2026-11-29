@@ -52,6 +52,7 @@ import {
   parseGoalCommand,
   ULTRAFAST_DROPPED,
   autoImageInput,
+  codexSubagentModels,
   codexUltrafastAllowed,
   platformUltrafastModel,
   viaGateway,
@@ -75,7 +76,7 @@ import { codexCommandParts } from './command'
 import { codexQuotaPatch, parseCodexRateLimits } from './quota'
 import { codexChanges, CodexTranslator, tokenCounts, codexReview } from './translate'
 import { addModelUsage, mergeModelUsage } from '../turn-usage'
-import { CODEX_WINDOW_ENV, codexContextConfig } from './context-config'
+import { CODEX_ROUTE_MODELS_ENV, CODEX_WINDOW_ENV, codexContextConfig, parseRouteModels } from './context-config'
 import { pixelAutoWindow } from '../pixel/context-window'
 import type { CatalogExtras } from './model-catalog'
 import { codexGoal, goalUnsupported, sameGoal } from './goal'
@@ -92,6 +93,8 @@ export interface CodexLaunchOptions {
   contextWindows?: ContextWindows
   /** 派出的子智能体用的模型 / 推理强度（docs/ui/codex-subagent-model.md）；不给跟随主会话 */
   subagentModel?: string | null
+  /** 自有登录时 Codex 报的模型目录（宿主检测时取到的）；指定的子智能体模型不在里面时不带（docs/ui/codex-subagent-model.md §10） */
+  ownModels?: () => readonly string[] | null
   subagentEffort?: Effort | null
   subagentAdvisor?: import('@pixelsky/protocol').SubagentAdvisor | null
   advisorPublicMetadata?: Pick<import('../host/cloud-model-metadata').CloudModelMetadata, 'get' | 'refresh'>
@@ -378,6 +381,8 @@ export async function codexLaunchConfig(
       | 'subagentModel'
       | 'subagentEffort'
       | 'subagentFollowAdvisor'
+      | 'subagentAdvisor'
+      | 'ownModels'
       | 'autoReviewModel'
     >,
   askFlag: boolean,
@@ -388,6 +393,10 @@ export async function codexLaunchConfig(
   gatewayProvider: string | null
   ownAskFlag: boolean
   windowOverridden: boolean
+  /** 经网关时这条线路的模型（宿主没给时是空表）；不经网关为 null */
+  routeModels: string[] | null
+  /** 设置里指定的子智能体模型这条线路里没有、没带上：会话里提示一行 */
+  subagentSkipped: string | null
 }> {
   const environment = { ...baseEnv },
     // 用户追加的参数放在像素星空自己的 -c 前面：同一个配置项写两次时后写的生效
@@ -409,6 +418,11 @@ export async function codexLaunchConfig(
     config(`${p}.requires_openai_auth`, false)
     config(`${p}.supports_websockets`, false)
   }
+  // 经网关时这条线路有哪些模型（宿主带来，docs/ui/codex-subagent-model.md §10）；只给我们自己核对用，不传给 Codex
+  const routeModels = gatewayProvider ? (parseRouteModels(environment[CODEX_ROUTE_MODELS_ENV]) ?? []) : null
+  delete environment[CODEX_ROUTE_MODELS_ENV]
+  // 子智能体会用到、线路里也有的模型：补进经网关生成的目录
+  const routeSubagents = routeModels ? codexSubagentModels(options).filter(m => routeModels.includes(m)) : undefined
   if (ctx.maxRetries !== null && ctx.maxRetries !== undefined) {
     const provider = gatewayProvider ?? string(environment.PIXELSKY_CODEX_PROVIDER)
     // 两层同时使用 N 会放大为 (N+1)² 次请求。自定义仅控制 HTTP
@@ -463,19 +477,36 @@ export async function codexLaunchConfig(
           images: autoImageInput(model, 'responses').images,
           reviewModel,
           asyncAsk,
+          extraModels: routeSubagents,
         }
-      : { ...(reviewModel ? { reviewModel } : {}), asyncAsk }
+      : { ...(reviewModel ? { reviewModel } : {}), asyncAsk, extraModels: routeSubagents }
     const file = await options.modelCatalog(model, context.window, pixelAutoWindow(model), extras).catch(() => null)
     if (file) config('model_catalog_json', file)
   }
   if (context.limit) config('model_auto_compact_token_limit', context.limit)
   // 子智能体的默认模型 / 强度：Codex 0.166 的 agents.default_subagent_*（自带模型的角色如 explorer 不受影响）。
-  // 模型名来自自己登录的 Codex 目录，平台线路 / 自定义接口里不一定有，经网关的不带
-  if (!gatewayProvider && !options.subagentFollowAdvisor) {
-    if (options.subagentModel) config('agents.default_subagent_model', options.subagentModel)
-    if (options.subagentEffort) config('agents.default_subagent_reasoning_effort', options.subagentEffort)
+  // 经平台线路 / 自定义接口时按线路的模型表核对（docs/ui/codex-subagent-model.md §10）：线路里没有就不带，跟着主会话
+  let subagentSkipped: string | null = null
+  if (!options.subagentFollowAdvisor) {
+    const sub = options.subagentModel
+    // 自有登录：目录读到了才核对（设置页的下拉合并了平台、自定义接口的模型，可能选到自有目录里没有的）
+    const own = gatewayProvider ? null : options.ownModels?.()
+    if (sub && ((routeModels && !routeModels.includes(sub)) || (own?.length && !own.includes(sub))))
+      subagentSkipped = sub
+    else {
+      if (sub) config('agents.default_subagent_model', sub)
+      if (options.subagentEffort) config('agents.default_subagent_reasoning_effort', options.subagentEffort)
+    }
   }
-  return { args, env: environment, gatewayProvider, ownAskFlag, windowOverridden: !!context.window }
+  return {
+    args,
+    env: environment,
+    gatewayProvider,
+    ownAskFlag,
+    windowOverridden: !!context.window,
+    routeModels,
+    subagentSkipped,
+  }
 }
 
 type Speed = 'off' | 'fast' | 'ultrafast'
@@ -495,7 +526,7 @@ export class CodexSession implements EngineSession {
       : this.options.subagentAdvisor
     const mode = this.dispatchMode
     const catalog = this.catalog?.models ?? []
-    const ids = catalog.map(model => model.id)
+    const ids = this.workerModels()
     if (
       !this.active ||
       this.closed ||
@@ -503,8 +534,7 @@ export class CodexSession implements EngineSession {
       input.turnId !== this.nativeTurnId ||
       !settings?.dispatchMode ||
       settings.dispatchMode !== mode ||
-      (this.catalog?.currentProvider ?? 'openai') !== 'openai' ||
-      viaGateway(this.ctx.record())
+      !this.dispatchRouteOk()
     )
       return { reason: 'Agnes could not match the dispatch to an active managed Codex turn.' }
     if (!hasConfiguredSubagent(settings, ids)) return { reason: 'Agnes has no available configured worker model.' }
@@ -514,7 +544,8 @@ export class CodexSession implements EngineSession {
       if (marker) this.translator.registerAgnesDispatch(marker, model)
       return { model, ...(effort ? { effort } : {}), ...(marker ? { marker } : {}) }
     }
-    if (!settings.evaluator) {
+    // 没选评估模型，或经平台线路 / 自定义接口（不花线路额度，D381）：按本机规则
+    if (!settings.evaluator || !this.evaluatorRouteOk()) {
       const difficulty = localDifficulty(input.task, false)
       const model = selectedAdvisorModel(difficulty, settings, ids)
       if (!model) return { reason: 'Agnes has no configured model for this task difficulty.' }
@@ -575,6 +606,11 @@ export class CodexSession implements EngineSession {
   private mcpNames = new Set<string>()
   /** 当前进程启动时是不是走本机网关：额度的来源按它判断，不读当前记录（换通道要等下一条消息才换进程） */
   private procViaGateway = false
+  /** 经网关时这条线路的模型（codexLaunchConfig 的 routeModels）；自有为 null */
+  private routeModels: string[] | null = null
+  /** 指定的子智能体模型这条线路里没有、没带上；subagentNotice 是已经提示过的那个 */
+  private subagentSkipped: string | null = null
+  private subagentNotice: string | null = null
   private opening: Promise<void> | null = null
   private closed = false
   private threadId: string | null = null
@@ -748,7 +784,10 @@ export class CodexSession implements EngineSession {
     const advisor = this.options.currentSubagentAdvisor
       ? this.options.currentSubagentAdvisor()
       : this.options.subagentAdvisor
-    this.dispatchMode = !launched.gatewayProvider ? advisor?.dispatchMode : undefined
+    // 经平台线路 / 自定义接口也起派遣钩子，候选按线路的模型表核对（docs/ui/codex-subagent-model.md §10）
+    this.dispatchMode = advisor?.dispatchMode
+    this.routeModels = launched.routeModels
+    this.subagentSkipped = launched.subagentSkipped
     this.dispatchSetupError = null
     this.dispatchNotice = null
     // Never enable a bridge using environment variables inherited from a different app/session.
@@ -1324,12 +1363,27 @@ export class CodexSession implements EngineSession {
         this.options.currentSubagentAdvisor ? this.options.currentSubagentAdvisor() : this.options.subagentAdvisor
       const advisor = currentAdvisor()
       const catalog = this.catalog?.models ?? []
-      const available = catalog.map(model => model.id)
+      const available = this.workerModels()
       const follows = () =>
         (this.options.currentSubagentFollowAdvisor?.() ?? this.options.subagentFollowAdvisor) === true
-      const routeSupportsAdvice =
-        !viaGateway(this.ctx.record()) && (this.catalog?.currentProvider ?? 'openai') === 'openai'
+      const routeSupportsAdvice = this.dispatchRouteOk()
+      const evaluatorOk = this.evaluatorRouteOk()
       const workerConfigured = advisor && hasConfiguredSubagent(advisor, available)
+      // 指定的子智能体模型这条线路里没有：同一个会话说一次（docs/ui/codex-subagent-model.md §10）
+      const skipped = this.subagentSkipped
+      if (skipped && this.subagentNotice !== skipped) {
+        this.subagentNotice = skipped
+        this.ctx.emit({
+          type: 'item_completed',
+          item: {
+            kind: 'notice',
+            id: `cx-subagent-${Date.now()}-${++this.noticeSeq}`,
+            level: 'info',
+            text: `子智能体模型 ${skipped} 不在这条线路里，这个会话的子智能体跟着主会话（${active.model ?? this.ctx.record().model ?? 'Codex'}）。可以到 设置 › 本机引擎 › Codex 改。`,
+            detail: null,
+          },
+        })
+      }
       if (advisor?.dispatchMode) {
         const mode = advisor.dispatchMode
         let issue = this.dispatchSetupError
@@ -1360,13 +1414,15 @@ export class CodexSession implements EngineSession {
       if (this.active !== active || this.closed) return
       let evaluatorStatus = !advisor?.evaluator
         ? '未选择评估模型'
-        : !available.includes(advisor.evaluator)
-          ? '当前 Codex 目录找不到所选评估模型'
-          : attachments.length
-            ? '带附件的消息不发送给独立评估模型'
-            : !routeSupportsAdvice
-              ? '当前线路不支持独立评估'
-              : '评估未返回有效结果'
+        : !evaluatorOk
+          ? '平台线路和自定义接口不用独立评估，按本机规则'
+          : !available.includes(advisor.evaluator)
+            ? '当前 Codex 目录找不到所选评估模型'
+            : attachments.length
+              ? '带附件的消息不发送给独立评估模型'
+              : !routeSupportsAdvice
+                ? '当前线路不支持独立评估'
+                : '评估未返回有效结果'
       let advice: string | null = null
       let recommendation: string | null = null
       let sent = false
@@ -1386,7 +1442,7 @@ export class CodexSession implements EngineSession {
         // Keep custom/platform prompts on their chosen route, and don't send attachments to the assessor.
         if (
           !attachments.length &&
-          routeSupportsAdvice &&
+          evaluatorOk &&
           advisor.evaluator &&
           evaluate &&
           available.includes(advisor.evaluator)
@@ -1629,6 +1685,20 @@ export class CodexSession implements EngineSession {
         detail: null,
       },
     })
+  }
+  /** Agnes / 子智能体能用的模型：经平台线路 / 自定义接口时是这条线路的模型表，自有时是 Codex 报的目录 */
+  private workerModels(): string[] {
+    return this.routeModels ?? (this.catalog?.models ?? []).map(model => model.id)
+  }
+  /** 能不能用 Agnes 派遣：经网关（按线路的模型表核对）或自有的 OpenAI 登录；config.toml 里自己配的别家 provider 不知道有哪些模型 */
+  private dispatchRouteOk(): boolean {
+    return this.procViaGateway || (this.catalog?.currentProvider ?? 'openai') === 'openai'
+  }
+  /** 独立评估模型只在自有的 OpenAI 登录里用；经网关时按本机规则，不花线路额度（D381） */
+  private evaluatorRouteOk(): boolean {
+    return (
+      !this.procViaGateway && !viaGateway(this.ctx.record()) && (this.catalog?.currentProvider ?? 'openai') === 'openai'
+    )
   }
   private fastHint(): string | null {
     if (!this.fastTier()) return 'codex_no_tier'
@@ -2387,7 +2457,11 @@ export class CodexSession implements EngineSession {
       output: Math.max(0, last ? last.output : total.output - seen!.output),
     }
     if (!counts.input && !counts.cacheRead && !counts.cacheWrite && !counts.output) return
-    const model = this.agents.get(threadId)?.model || this.options.subagentModel || this.active?.model || 'Codex'
+    const model =
+      this.agents.get(threadId)?.model ||
+      (this.subagentSkipped ? null : this.options.subagentModel) ||
+      this.active?.model ||
+      'Codex'
     addModelUsage(this.childModels, model, counts, null)
   }
 
