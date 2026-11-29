@@ -3,7 +3,7 @@ import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { describeError, logger, type CompactionRequestReport } from '@pixelsky/engine'
-import type { SessionRecord } from '@pixelsky/protocol'
+import { SHRINK_IMAGE_FROM, type SessionRecord } from '@pixelsky/protocol'
 import type { ResolvedProvider } from '../core/providers/store'
 import {
   balanceProblem,
@@ -18,7 +18,8 @@ import {
 } from '../core/providers/upstream'
 import { stripLongContextSuffix } from './pixel-env'
 import { speaksPi } from '../../shared/provider-protocols'
-import { trimOldImages } from './codex-images'
+import { shrinkImages, trimOldImages } from './codex-images'
+import { BIG_REQUEST_BYTES } from '../account/cloud-route'
 import { chatUsage, withUsageOption } from './chat-usage'
 import { CacheUsageFix } from './usageFix'
 import { compactionTap, type CompactionTap } from './compaction-tap'
@@ -192,6 +193,8 @@ export function platformGateway(options: {
   compaction?: (record: SessionRecord, report: CompactionRequestReport) => void
   /** 在途预留冲突的等待（测试时缩短）：最近断开过的时间窗口、重发前等多久 */
   reservationRetry?: { windowMs: number; delayMs: number }
+  /** Codex 请求里的大图缩小（docs/ui/pixel-request-size.md §8.2）：返回更小的 data URL，缩不了返回 null */
+  shrinkImage?: (dataUrl: string) => string | null
   /** 主模型调度：命令行问现在能选哪些模型；密钥不对时返回 null（这把密钥不在 sessions 里，发不了模型请求） */
   subagentOptions?: (token: string, request: unknown) => Promise<unknown | null>
 }): Server {
@@ -233,6 +236,25 @@ export function platformGateway(options: {
     }
     /** 请求体多大：超时、断开多半是太大传不完 */
     let requestBytes = 0
+    /** 请求里内嵌图片合计多少字节（Codex 的请求才算） */
+    let imageBytes = 0
+    /**
+     * 大请求（Codex、自定义接口经 Responses）失败时补一句大小（docs/ui/pixel-request-size.md §8.2）：
+     * 上游只回「Upstream request failed」或一直不回，用户看不出是图片太大、「继续」会重发同样内容
+     */
+    const sizeNote = (): string | null => {
+      if (!responses || pixel || requestBytes < BIG_REQUEST_BYTES) return null
+      const mb = (n: number) => (n / 1024 / 1024).toFixed(1)
+      return `这次请求 ${mb(requestBytes)} MB${imageBytes >= 1024 * 1024 ? `，其中图片约 ${mb(imageBytes)} MB` : ''}`
+    }
+    /** 等响应头超时的报错：大请求时说清楚 */
+    const failedText = (error: unknown, message: string): string => {
+      const note = sizeNote()
+      const timeout = (error as { cause?: { code?: unknown } })?.cause?.code === 'UND_ERR_HEADERS_TIMEOUT'
+      return note && timeout
+        ? `上游 5 分钟没有回应：${note}，可能太大。可以删掉部分图片、压缩上下文或新开会话（${message}）`
+        : message
+    }
     const trace = (error?: unknown) => ({
       path,
       ...(sessionId ? { sessionId } : {}),
@@ -307,6 +329,22 @@ export function platformGateway(options: {
         log.warn('上游说请求太大', { ...trace(), upstreamStatus: 413, detail: redactDetail(upstreamMessage(text)) })
         codexTooLarge('Upstream rejected the request as too large: compact the conversation')
         return
+      }
+      // 大请求上游失败（Sub2api 转发失败只回一句「Upstream request failed」、网关超时）：原文前加上大小，Codex 会显示这段。
+      // 503 / 529 是上游忙，和大小无关，不改
+      const gatewayFailure = upstream.status === 502 || upstream.status === 504
+      const note = upstream.status === 400 || gatewayFailure ? sizeNote() : null
+      if (note) {
+        const text = await upstream.text()
+        const original = redactDetail(upstreamMessage(text)) || String(upstream.status)
+        if (gatewayFailure || /upstream request failed/i.test(original)) {
+          log.warn('大请求上游处理失败', { ...trace(), upstreamStatus: upstream.status, imageBytes })
+          const message = `上游处理失败：${note}，多半是太大。直接发「继续」会重发同样的内容，可以删掉部分图片、压缩上下文或新开会话（${original}）`
+          upstream = new Response(JSON.stringify({ error: { message, type: 'upstream_error' } }), {
+            status: upstream.status,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        } else upstream = new Response(text, { status: upstream.status, headers: upstream.headers })
       }
       const output: Record<string, string> = {
         'Content-Type': upstream.headers.get('Content-Type') ?? 'application/json',
@@ -488,7 +526,7 @@ export function platformGateway(options: {
       } catch (error) {
         if (abort.signal.aborted) throw error
         log.warn('连不上自定义接口', trace(error))
-        const message = classifyError(error, url).message
+        const message = failedText(error, classifyError(error, url).message)
         tap?.fail(message)
         fail(502, message)
         return
@@ -731,6 +769,27 @@ export function platformGateway(options: {
           return
         }
       }
+      // Codex 历史里的截图每轮原样重发、PNG 不压字节：大图缩小转 JPEG 再发（docs/ui/pixel-request-size.md §8.2）
+      if (responses && record.engine === 'codex' && body && size > SHRINK_IMAGE_FROM)
+        try {
+          const json = JSON.parse(body) as { input?: unknown }
+          const shrunk = shrinkImages(json, options.shrinkImage ?? (() => null), SHRINK_IMAGE_FROM)
+          imageBytes = shrunk.after
+          if (shrunk.changed) {
+            body = JSON.stringify(json)
+            const sent = Buffer.byteLength(body)
+            log.info('缩小了请求里的图片', {
+              ...trace(),
+              images: shrunk.changed,
+              imageBytesBefore: shrunk.before,
+              imageBytesAfter: shrunk.after,
+              sentBytes: sent,
+            })
+            requestBytes = sent
+          }
+        } catch {
+          // 解析失败交给下面照常回 400
+        }
       let parsed: { model?: unknown }
       try {
         parsed = JSON.parse(body)
@@ -858,7 +917,10 @@ export function platformGateway(options: {
       else if ((error as { code?: unknown }).code !== 'AUTH_EXPIRED') log.warn('上游请求失败', trace(error))
       // 平台账号的登录失效（过期或被吊销）：401 加上原因，引擎不会当成暂时故障反复重试
       if (!res.headersSent)
-        fail((error as { code?: unknown }).code === 'AUTH_EXPIRED' ? 401 : 502, (error as Error).message)
+        fail(
+          (error as { code?: unknown }).code === 'AUTH_EXPIRED' ? 401 : 502,
+          failedText(error, (error as Error).message),
+        )
       else res.destroy()
     }
   })

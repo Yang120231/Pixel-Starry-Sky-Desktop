@@ -1,6 +1,12 @@
 // 不是 PNG / JPEG / WebP / GIF 的图片（docs/ui/composer-file-attachments.md §7.4）：智能体只收这四种。
 // BMP、ICO、AVIF 本机（Chromium）能解，添加时转成 PNG；HEIC（苹果手机的照片）、TIFF 这里解不了，说清楚怎么另存
-import { MAX_IMAGE_BYTES } from '@pixelsky/protocol'
+import {
+  MAX_IMAGE_BYTES,
+  SHRINK_IMAGE_FROM,
+  SHRINK_JPEG_QUALITY,
+  shrinkSize,
+  type ImageAttachment,
+} from '@pixelsky/protocol'
 import { tr } from '@/i18n/core'
 
 export type OtherImage = 'bmp' | 'ico' | 'avif' | 'heic' | 'tiff'
@@ -71,6 +77,35 @@ export async function convertImage(
     if (jpeg && jpeg.size <= MAX_IMAGE_BYTES)
       return { blob: jpeg, mediaType: 'image/jpeg', width: bitmap.width, height: bitmap.height }
     throw new Error(tr('composer.attachment.tooLarge'))
+  } finally {
+    bitmap.close()
+  }
+}
+
+/**
+ * 大图缩小（docs/ui/pixel-request-size.md §8.2）：超过 1 MB 的缩到长边 ≤ 2048，不透明的转 JPEG、有透明的仍存 PNG。
+ * 截图每轮都跟着历史重发，原图几 MB 会让请求慢到超时。GIF（可能是动图）不动；不更小就返回 null 用原图
+ */
+export async function shrinkImage(
+  blob: Blob,
+  mediaType: ImageAttachment['mediaType'],
+): Promise<{ blob: Blob; mediaType: 'image/png' | 'image/jpeg' } | null> {
+  if (blob.size <= SHRINK_IMAGE_FROM || mediaType === 'image/gif') return null
+  const bitmap = await createImageBitmap(blob)
+  try {
+    const { width, height } = shrinkSize(bitmap.width, bitmap.height)
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(bitmap, 0, 0, width, height)
+    const pixels = ctx.getImageData(0, 0, width, height).data
+    let opaque = true
+    for (let i = 3; i < pixels.length && opaque; i += 4) opaque = pixels[i] === 255
+    const type = opaque ? 'image/jpeg' : 'image/png'
+    const out = await canvasBlob(canvas, type, opaque ? SHRINK_JPEG_QUALITY / 100 : undefined)
+    return out && out.size < blob.size ? { blob: out, mediaType: type } : null
   } finally {
     bitmap.close()
   }

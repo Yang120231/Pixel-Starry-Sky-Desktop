@@ -26,3 +26,32 @@ describe('trimOldImages', () => {
     expect(trimOldImages(url, 9999, 10)).toBeNull()
   })
 })
+
+describe('shrinkImages', () => {
+  it('只把超过门槛的内嵌图交给 shrink，更小才换，并算出图片合计字节', async () => {
+    const { shrinkImages } = await import('./codex-images')
+    const body = {
+      input: [
+        { type: 'message', content: [img(2000), { type: 'input_text', text: 'hi' }] },
+        { type: 'function_call_output', output: [{ ...img(500), detail: 'high' }] },
+        { type: 'message', content: [img(3000)] },
+      ],
+    }
+    const seen: number[] = []
+    const result = shrinkImages(
+      body,
+      url => {
+        seen.push(url.length)
+        // 第二张大图「缩完」反而更大：不换
+        return url.length > 2500 ? url + 'AAAA' : 'data:image/jpeg;base64,BBBB'
+      },
+      1000,
+    )
+    expect(seen).toHaveLength(2)
+    expect(result.changed).toBe(1)
+    expect((body.input[0].content as { image_url?: string }[])[0].image_url).toBe('data:image/jpeg;base64,BBBB')
+    expect(JSON.stringify(body.input[1])).toContain('"detail":"high"')
+    expect(result.before).toBe(img(2000).image_url.length + img(500).image_url.length + img(3000).image_url.length)
+    expect(result.after).toBe(27 + img(500).image_url.length + img(3000).image_url.length)
+  })
+})

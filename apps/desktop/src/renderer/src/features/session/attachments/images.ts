@@ -1,6 +1,6 @@
 import { imageMediaType, MAX_FILE_BYTES, MAX_IMAGE_BYTES, type ImageAttachment } from '@pixelsky/protocol'
 import { tr } from '@/i18n/core'
-import { convertImage, needsConversion, otherImageFormat } from './convertImage'
+import { convertImage, needsConversion, otherImageFormat, shrinkImage } from './convertImage'
 
 export async function readImage(file: File): Promise<ImageAttachment> {
   // BMP、ICO、AVIF 先转成 PNG（convertImage.ts）：原文件可以大一些（BMP 截图常有几十 MB），转出来的再按 10 MiB 算
@@ -20,8 +20,15 @@ export async function readImage(file: File): Promise<ImageAttachment> {
     size = converted.blob.size
   }
   if (size > MAX_IMAGE_BYTES) throw new Error(tr('composer.attachment.tooLarge'))
-  const blob = new Blob([buffer], { type: mediaType }),
-    url = URL.createObjectURL(blob)
+  let blob = new Blob([buffer], { type: mediaType })
+  // 大截图缩小转 JPEG（§8.2）；缩不了照用原图
+  const smaller = await shrinkImage(blob, mediaType).catch(() => null)
+  if (smaller) {
+    blob = smaller.blob
+    mediaType = smaller.mediaType
+    size = blob.size
+  }
+  const url = URL.createObjectURL(blob)
   try {
     const dimensions = await new Promise<{ width: number; height: number }>((resolve, reject) => {
       const image = new Image()
@@ -37,7 +44,11 @@ export async function readImage(file: File): Promise<ImageAttachment> {
     })
     return {
       id: crypto.randomUUID(),
-      name: file.name || 'image',
+      // 缩小时转成了 JPEG：扩展名跟着改，按文件名存图的引擎不会对不上
+      name:
+        smaller?.mediaType === 'image/jpeg'
+          ? (file.name || 'image').replace(/\.(png|webp|jpe?g|bmp|dib|ico|avif)$/i, '') + '.jpg'
+          : file.name || 'image',
       mediaType,
       bytes: size,
       ...dimensions,

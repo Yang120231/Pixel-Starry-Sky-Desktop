@@ -5,6 +5,21 @@ export const MAX_IMAGE_BYTES = 10 * 1024 * 1024
 export const MAX_IMAGE_TOTAL = 20 * 1024 * 1024
 export const MAX_IMAGE_COUNT = 5
 
+/**
+ * 发出去的大图缩小（docs/ui/pixel-request-size.md §8.2）：超过 SHRINK_IMAGE_FROM 的图缩到长边不超过
+ * SHRINK_IMAGE_EDGE（模型高精度也只看这么大），不透明的转 JPEG。附图时（渲染层 canvas）和网关（nativeImage）共用
+ */
+export const SHRINK_IMAGE_FROM = 1024 * 1024
+export const SHRINK_IMAGE_EDGE = 2048
+/** JPEG 质量，0–100 */
+export const SHRINK_JPEG_QUALITY = 85
+
+/** 缩到长边不超过 SHRINK_IMAGE_EDGE 的尺寸，不放大 */
+export function shrinkSize(width: number, height: number): { width: number; height: number } {
+  const scale = Math.min(1, SHRINK_IMAGE_EDGE / Math.max(width, height, 1))
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) }
+}
+
 /** 工具结果里图片在文字输出中的占位（纯文本里也看得出这里有图；图片本身另放在 images） */
 export const IMAGE_PLACEHOLDER = '[图片]'
 

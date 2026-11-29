@@ -1343,3 +1343,76 @@ describe('引擎的 User-Agent 原样带给上游（Codex 的 Responses、像素
     expect(h.get('user-agent')).toBe(UA)
   })
 })
+
+describe('Codex 大请求：图片缩小、失败写明大小（docs/ui/pixel-request-size.md §8.2）', () => {
+  const MB = 1024 * 1024
+  const bigImage = (n: number) => ({ type: 'input_image', image_url: 'data:image/png;base64,' + 'A'.repeat(n) })
+  const start = async (fetch: (path: string, init: RequestInit) => Promise<Response>, engine = 'codex') => {
+    server = platformGateway({
+      sessions: new Map([['s', { recordId: 's', secret: 'local-secret' }]]),
+      record: () => ({ id: 's', engine, model: 'gpt-5', platform: { groupId: '2', account: 'user' } }) as SessionRecord,
+      account: () => 'user',
+      fetch,
+      shrinkImage: url => (url.length > 2 * MB ? 'data:image/jpeg;base64,' + 'B'.repeat(1000) : null),
+    })
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    return (body: unknown) =>
+      globalThis.fetch('http://127.0.0.1:' + (server.address() as { port: number }).port + '/v1/responses', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer local-secret' },
+        body: JSON.stringify(body),
+      })
+  }
+
+  it('Codex 请求里的大图换成缩小后的，小图不动', async () => {
+    let sent = ''
+    const send = await start(async (_path, init) => {
+      sent = String(init.body)
+      return new Response('data: {"type":"response.completed"}\n\n', {
+        headers: { 'Content-Type': 'text/event-stream' },
+      })
+    })
+    const res = await send({ model: 'gpt-5', input: [{ type: 'message', content: [bigImage(3 * MB), bigImage(100)] }] })
+    expect(res.status).toBe(200)
+    await res.text()
+    expect(sent.length).toBeLessThan(MB)
+    expect(sent).toContain('data:image/jpeg;base64,BBB')
+    expect(sent).toContain('data:image/png;base64,' + 'A'.repeat(100))
+  })
+
+  it('大请求上游回「Upstream request failed」：写明大小和图片占多少；别的 400 原样转', async () => {
+    let reply = '{"error":{"message":"Upstream request failed","type":"upstream_error"}}'
+    const send = await start(async () => new Response(reply, { status: 400 }))
+    // 图缩不了（每张不到 2 MB），请求 6 MB 左右
+    const body = { model: 'gpt-5', input: [{ type: 'message', content: [1, 2, 3].map(() => bigImage(2 * MB - 100)) }] }
+    let res = await send(body)
+    expect(res.status).toBe(400)
+    const message = ((await res.json()) as { error: { message: string } }).error.message
+    expect(message).toMatch(/^上游处理失败：这次请求 6\.0 MB，其中图片约 6\.0 MB/)
+    expect(message).toContain('Upstream request failed')
+    reply = '{"error":{"message":"Invalid value for input","code":"invalid_value"}}'
+    res = await send(body)
+    expect(await res.text()).toBe(reply)
+  })
+
+  it('小请求上游失败不改；大请求等响应头超时写明大小', async () => {
+    const timeout = Object.assign(new TypeError('fetch failed'), { cause: { code: 'UND_ERR_HEADERS_TIMEOUT' } })
+    let fail = false
+    const send = await start(async () => {
+      if (fail) throw timeout
+      return new Response('{"error":{"message":"Upstream request failed"}}', { status: 400 })
+    })
+    let res = await send({ model: 'gpt-5', input: 'hi' })
+    expect(((await res.json()) as { error: { message: string } }).error.message).toBe('Upstream request failed')
+    fail = true
+    res = await send({
+      model: 'gpt-5',
+      input: [{ type: 'message', content: [1, 2, 3].map(() => bigImage(2 * MB - 100)) }],
+    })
+    expect(res.status).toBe(502)
+    expect(((await res.json()) as { error: { message: string } }).error.message).toMatch(
+      /^上游 5 分钟没有回应：这次请求 6\.0 MB，其中图片约 6\.0 MB.*fetch failed/,
+    )
+  })
+})

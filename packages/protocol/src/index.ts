@@ -174,7 +174,11 @@ export {
   MAX_IMAGE_BYTES,
   MAX_IMAGE_COUNT,
   MAX_IMAGE_TOTAL,
+  SHRINK_IMAGE_EDGE,
+  SHRINK_IMAGE_FROM,
+  SHRINK_JPEG_QUALITY,
   imageMediaType,
+  shrinkSize,
   validateImages,
   withoutShownImagePlaceholders,
 } from './images'

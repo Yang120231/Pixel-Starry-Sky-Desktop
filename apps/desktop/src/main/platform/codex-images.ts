@@ -1,4 +1,4 @@
-// Codex 的请求超过网关上限时删旧图（docs/ui/pixel-request-size.md P2）：历史里的截图每轮原样 base64 重发，
+// Codex 请求里的图片：大图缩小（§8.2，shrinkImages）；超过网关上限时删旧图（docs/ui/pixel-request-size.md P2）：历史里的截图每轮原样 base64 重发，
 // Codex 只按 token 判断压缩，字节先超；收到上下文超限后它也不一定能缩回来，会话就一直卡住。
 // 从最早的图片开始换成一行文字，直到请求放得下。纯函数，改的是传进来的对象
 
@@ -26,6 +26,33 @@ function collect(value: unknown, out: { list: unknown[]; index: number; bytes: n
       out.push({ list: value, index, bytes: Buffer.byteLength(item.image_url) })
     else collect(item, out)
   })
+}
+
+/**
+ * 请求里 data URL 超过 from 字节的图交给 shrink 换成更小的（docs/ui/pixel-request-size.md §8.2）；shrink 回 null 或不更小就不换。
+ * 返回换了几张、所有内嵌图片换之前和之后合计多少字节（报错时写图片占多少）
+ */
+export function shrinkImages(
+  body: { input?: unknown },
+  shrink: (dataUrl: string) => string | null,
+  from: number,
+): { changed: number; before: number; after: number } {
+  const images: { list: unknown[]; index: number; bytes: number }[] = []
+  collect(body.input, images)
+  let changed = 0,
+    before = 0,
+    after = 0
+  for (const img of images) {
+    before += img.bytes
+    const part = img.list[img.index] as ImagePart
+    const next = img.bytes > from ? shrink(part.image_url) : null
+    if (next && next.length < part.image_url.length) {
+      img.list[img.index] = { ...part, image_url: next }
+      after += Buffer.byteLength(next)
+      changed++
+    } else after += img.bytes
+  }
+  return { changed, before, after }
 }
 
 /**

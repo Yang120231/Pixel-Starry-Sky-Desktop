@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { platformGateway, type GatewaySession } from './gateway'
+import { shrinkDataUrl } from './shrink-image'
 import {
   engineProviderProtocols,
   groupEngines,
@@ -448,6 +449,7 @@ export async function initPlatform(
     record: getRecord,
     account: signedInEmail,
     fetch: platformFetch,
+    shrinkImage: shrinkDataUrl,
     requestContext,
     compaction,
     routeModels,
