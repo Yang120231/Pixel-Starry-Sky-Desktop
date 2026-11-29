@@ -74,6 +74,8 @@ import {
   settingsForSource,
   sourceKeyOf,
   sourceOptions,
+  memberEngines,
+  usableSource,
   type DraftContext,
   type SourceContext,
   type SourceKey,
@@ -788,8 +790,10 @@ export function AgentDialog({
   const engines = useEngineState(s => s.engines)
   const currentProject = useEngineState(s => s.currentProjectId)
   const projectOptions = useProjectOptions()
-  // Dot 只能在 ChatGPT 里聊天、不在项目里干活，不当频道 AI 成员的引擎
-  const ready = engines.filter(e => e.status === 'ready' && e.id !== 'dot')
+  // 能当成员的引擎（docs/ui/channels-local-ai.md §3.1.0）：已就绪的在前，没登录的在后（只能用平台或自定义接口）；
+  // Dot 只能在 ChatGPT 里聊天、不在项目里干活，不算
+  const ready = memberEngines(engines)
+  const loggedIn = (id: EngineId) => engines.find(e => e.id === id)?.status !== 'unauthenticated'
   const allMembers = useChannels(s => s.members)
   const seed = editing ?? from ?? null
   // 打开时的名字和职责：关弹窗前用它判断改没改过
@@ -901,9 +905,17 @@ export function AgentDialog({
   // 额度来源（docs/ui/channels-local-ai.md §3.1 #1）：自有账号 / 像素星空平台 / 这个引擎能用的自定义接口
   const selfHint =
     engine === 'claude' ? channelLabel('claude') : engine === 'codex' ? channelLabel('chatgpt') : undefined
-  const sourceSelect: SelectOption<SourceKey>[] = sourceOptions(engine, sourceCtx).map(o =>
+  const engineLoggedIn = loggedIn(engine)
+  const engineName = engines.find(e => e.id === engine)?.name ?? engine
+  const sourceSelect: SelectOption<SourceKey>[] = sourceOptions(engine, sourceCtx, engineLoggedIn).map(o =>
     o.kind === 'self'
-      ? { value: o.value, label: tr('channels.agent.source.self'), hint: selfHint }
+      ? {
+          value: o.value,
+          label: tr('channels.agent.source.self'),
+          hint: selfHint,
+          disabled: !!o.disabled && source !== 'self',
+          description: o.disabled ? tr('channels.agent.source.login', { engine: engineName }) : undefined,
+        }
       : o.kind === 'platform'
         ? {
             value: o.value,
@@ -918,6 +930,21 @@ export function AgentDialog({
   // 编辑时原来的接口已经删了：留一项，保存时提示
   if (source.startsWith('custom:') && !sourceSelect.some(o => o.value === source))
     sourceSelect.push({ value: source, label: tr('channels.agent.source.providerGone'), disabled: true })
+  // 没登录的引擎用不了自有账号：新建时换成平台或第一个能用的自定义接口。平台目录、接口列表是后加载的，加载出来再换；
+  // 引擎下面写着它没登录、只能用平台或自定义接口。编辑已有成员不自动改，只提示
+  // 登录了像素星空就等平台目录加载完（或出错）再换，免得先换成自定义接口、错过平台
+  const platformKnown = !platform.email || platform.loaded || !!platform.error
+  const autoSource =
+    !editing && !engineLoggedIn && source === 'self' && platformKnown
+      ? usableSource(engine, 'self', sourceCtx, false)
+      : null
+  const autoModel = autoSource ? modelForSource(engine, autoSource, '', sourceCtx, []) : ''
+  useEffect(() => {
+    if (!autoSource) return
+    setSource(autoSource)
+    setModel(autoModel)
+    // 换过之后来源不再是自有账号，autoSource 变回 null，不会反复换
+  }, [autoSource, autoModel])
   const choices = modelChoices(engine, source, sourceCtx, ownModels)
   const modelOptions: SelectOption<string>[] =
     source === 'self'
@@ -993,7 +1020,7 @@ export function AgentDialog({
     { value: 'off', label: tr('channels.agent.off') },
   ]
   const draftCtx = (): DraftContext => ({
-    ready: ready.map(e => ({ id: e.id, name: e.name, caps: e.caps })),
+    ready: ready.map(e => ({ id: e.id, name: e.name, loggedIn: e.status === 'ready', caps: e.caps })),
     engine,
     source,
     model,
@@ -1031,7 +1058,12 @@ export function AgentDialog({
     return count
   }
   const canSave =
-    !!name.trim() && !!projectId && (ready.some(e => e.id === engine) || !!editing) && (source === 'self' || !!model)
+    !!name.trim() &&
+    !!projectId &&
+    (ready.some(e => e.id === engine) || !!editing) &&
+    (source === 'self' || !!model) &&
+    // 没登录的引擎配自有账号：新建不让存（派活必失败）；编辑时只提示，可能只是改职责说明
+    (source !== 'self' || engineLoggedIn || !!editing)
 
   const run = (fn: () => Promise<unknown>) => {
     if (busy) return
@@ -1206,8 +1238,16 @@ export function AgentDialog({
               {ready.length ? (
                 <Segmented
                   label={tr('channels.agent.engine')}
+                  // 引擎多（没登录的也列出来）时换行，不撑出横向滚动条
+                  className="max-w-full flex-wrap"
                   value={engine}
-                  options={ready.map(e => ({ value: e.id, label: e.version ? `${e.name} ${e.version}` : e.name }))}
+                  options={ready.map(e => {
+                    const label = e.version ? `${e.name} ${e.version}` : e.name
+                    return {
+                      value: e.id,
+                      label: e.status === 'ready' ? label : tr('channels.agent.engineUnauth', { name: label }),
+                    }
+                  })}
                   onChange={v => {
                     const before = engineNote ?? { engine, source, model, permission, effort: effortValue }
                     unmark('engine', 'source', 'model')
@@ -1239,6 +1279,16 @@ export function AgentDialog({
                   {tr('channels.agent.engineGone', { engine: engines.find(e => e.id === engine)?.name ?? engine })}
                 </p>
               )}
+              {!engineLoggedIn &&
+                (source === 'self' ? (
+                  <p data-engine-login className="text-meta text-warn">
+                    {tr('channels.agent.unauthBlocked', { engine: engineName })}
+                  </p>
+                ) : (
+                  <p data-engine-login className="text-meta text-fg-muted">
+                    {tr('channels.agent.unauthNote', { engine: engineName })}
+                  </p>
+                ))}
               {resetNames.length > 0 && (
                 <p data-engine-reset className="text-meta text-warn">
                   {tr('channels.agent.engineReset', {
@@ -1286,7 +1336,7 @@ export function AgentDialog({
                   value={source}
                   options={sourceSelect}
                   onChange={pickSource}
-                  className={reset.source ? RESET_RING : undefined}
+                  className={reset.source || (!engineLoggedIn && source === 'self') ? RESET_RING : undefined}
                 />
               </div>
               <div className="flex min-w-0 flex-col gap-1.5">

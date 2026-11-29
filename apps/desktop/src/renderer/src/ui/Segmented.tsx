@@ -15,6 +15,8 @@ interface SegmentedProps<T extends string> {
   value: T
   onChange: (value: T) => void
   disabled?: boolean
+  /** 轨道的额外样式（选项多时传 'max-w-full flex-wrap' 换行） */
+  className?: string
 }
 
 /**
@@ -32,14 +34,21 @@ export const segmentItem = (selected: boolean): string =>
 export const SEGMENT_ICON = { width: 28, height: 24 } as const
 
 /** 分段按钮：轨道 bg-subtle，选中项是白色凸起块（docs/ui/settings.md §2） */
-export function Segmented<T extends string>({ label, options, value, onChange, disabled = false }: SegmentedProps<T>) {
+export function Segmented<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+  disabled = false,
+  className,
+}: SegmentedProps<T>) {
   useI18n()
   return (
     <div
       role="radiogroup"
       aria-label={label}
       aria-disabled={disabled || undefined}
-      className={cn('inline-flex rounded-lg bg-subtle p-0.5', disabled && 'opacity-45')}
+      className={cn('inline-flex rounded-lg bg-subtle p-0.5', disabled && 'opacity-45', className)}
     >
       {options.map(({ value: v, label: text, icon: Icon }) => {
         const selected = v === value

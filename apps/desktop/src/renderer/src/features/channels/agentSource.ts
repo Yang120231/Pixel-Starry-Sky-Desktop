@@ -1,6 +1,6 @@
 // AI 成员的额度来源（docs/ui/channels-local-ai.md §3.1 #1）：自有账号 / 像素星空平台 / 自定义接口，和输入框同样的规则。
 // 先选引擎，再选来源，模型列表跟着来源变；存成会话设置里的 platform / provider / model（AgentSettings）。纯函数。
-import type { Effort, EngineId } from '@pixelsky/protocol'
+import type { Effort, EngineId, EngineInfo } from '@pixelsky/protocol'
 import type { AiMemberDraft, MemberDraftField } from '../../../../shared/types/ai'
 import type { AgentSettings } from '../../../../shared/types/channels'
 import type { ProviderView } from '../../../../shared/types/providers'
@@ -85,17 +85,29 @@ export interface SourceOption {
   kind: 'self' | 'platform' | 'custom'
   /** 自定义接口的名字 */
   name?: string
-  /** 选不了的原因：没登录像素星空 / 平台上没有这个引擎能用的线路 */
-  disabled?: 'signin' | 'no-route'
+  /** 选不了的原因：没登录像素星空 / 平台上没有这个引擎能用的线路 / 引擎自己没登录（只对自有账号） */
+  disabled?: 'signin' | 'no-route' | 'login'
 }
 
-/** 来源下拉的选项：自有账号、像素星空平台（没登录或没线路时灰掉）、这个引擎能用的自定义接口 */
-export function sourceOptions(engine: EngineId, ctx: SourceContext): SourceOption[] {
+/**
+ * 能当频道成员的引擎（docs/ui/channels-local-ai.md §3.1.0）：已就绪的在前，没登录的在后（只能用平台或自定义接口，
+ * 和新建会话的 engineRunnable 同一规则）；Dot 不在项目里干活，不算
+ */
+export function memberEngines<T extends Pick<EngineInfo, 'id' | 'status'>>(engines: readonly T[]): T[] {
+  const ok = engines.filter(e => e.id !== 'dot' && (e.status === 'ready' || e.status === 'unauthenticated'))
+  return [...ok.filter(e => e.status === 'ready'), ...ok.filter(e => e.status !== 'ready')]
+}
+
+/**
+ * 来源下拉的选项：自有账号（引擎没登录时灰掉）、像素星空平台（没登录或没线路时灰掉）、这个引擎能用的自定义接口。
+ * loggedIn：引擎自己登录了没有；没写当登录了
+ */
+export function sourceOptions(engine: EngineId, ctx: SourceContext, loggedIn = true): SourceOption[] {
   const platform: SourceOption = { value: 'platform', kind: 'platform' }
   if (!ctx.email) platform.disabled = 'signin'
   else if (platformModelsFor(engine, ctx.groups).length === 0) platform.disabled = 'no-route'
   return [
-    { value: 'self', kind: 'self' },
+    loggedIn ? { value: 'self', kind: 'self' } : { value: 'self', kind: 'self', disabled: 'login' },
     platform,
     ...providersFor(ctx.providers, engine).map(p => ({
       value: `custom:${p.id}` as SourceKey,
@@ -103,6 +115,17 @@ export function sourceOptions(engine: EngineId, ctx: SourceContext): SourceOptio
       name: p.name,
     })),
   ]
+}
+
+/** 现在的来源还能用就留着，不能用就换成第一个能用的（自有账号、平台、自定义接口的顺序）；一个都没有时 null */
+export function usableSource(
+  engine: EngineId,
+  current: SourceKey,
+  ctx: SourceContext,
+  loggedIn: boolean,
+): SourceKey | null {
+  const ok = sourceOptions(engine, ctx, loggedIn).filter(o => !o.disabled)
+  return ok.some(o => o.value === current) ? current : (ok[0]?.value ?? null)
 }
 
 /**
@@ -166,8 +189,13 @@ export function settingsForSource(
 // ---------------------------------------------------------------------------
 
 export interface DraftContext {
-  /** 就绪的引擎（能力表没加载出来时 caps 为空） */
-  ready: Array<{ id: EngineId; name: string; caps?: { efforts: readonly Effort[]; fast: boolean; ultracode: boolean } }>
+  /** 能当成员的引擎（能力表没加载出来时 caps 为空）；loggedIn 为 false 的只能用平台或自定义接口 */
+  ready: Array<{
+    id: EngineId
+    name: string
+    loggedIn?: boolean
+    caps?: { efforts: readonly Effort[]; fast: boolean; ultracode: boolean }
+  }>
   /** 表单现在的引擎、来源、模型；自有模型只知道这个引擎的（别的引擎目录没加载） */
   engine: EngineId
   source: SourceKey
@@ -186,11 +214,15 @@ export function memberDraftContext(ctx: DraftContext, budget: number): string {
     const caps = e.caps
       ? [`efforts: ${e.caps.efforts.join('/') || 'none'}`, e.caps.fast && 'fast', e.caps.ultracode && 'ultracode']
       : []
-    return `- ${e.id} (${[e.name, ...caps].filter(Boolean).join('; ')})`
+    const login = e.loggedIn === false ? 'not logged in: platform or custom sources only' : ''
+    return `- ${e.id} (${[e.name, login, ...caps].filter(Boolean).join('; ')})`
   })
   const models = new Map<string, string[]>()
   const add = (id: string, where: string) => models.set(id, [...(models.get(id) ?? []), where])
-  const sources = ['- self: the engine’s own account (every engine; model optional, omit for the engine default)']
+  const own = ctx.ready.filter(e => e.loggedIn !== false).map(e => e.id)
+  const sources = [
+    `- self: the engine’s own account (engines: ${own.join(', ') || 'none'}; model optional, omit for the engine default)`,
+  ]
   const platformFor = ctx.ready.filter(
     e => !sourceOptions(e.id, ctx.sourceCtx).find(o => o.kind === 'platform')?.disabled,
   )
@@ -259,9 +291,12 @@ export function applyDraft(draft: AiMemberDraft, ctx: DraftContext): DraftApplie
   const engine = readyEngine ?? ctx.engine
   if (readyEngine) take('engine')
   if (engine !== ctx.engine) values.engine = engine
-  const usable = (key: string) => sourceOptions(engine, ctx.sourceCtx).some(o => o.value === key && !o.disabled)
+  const loggedIn = ctx.ready.find(e => e.id === engine)?.loggedIn !== false
+  const usable = (key: string) =>
+    sourceOptions(engine, ctx.sourceCtx, loggedIn).some(o => o.value === key && !o.disabled)
   const drafted = draft.source && usable(draft.source) ? (draft.source as SourceKey) : null
-  const source = drafted ?? (usable(ctx.source) ? ctx.source : 'self')
+  // 没登录的引擎不能用自有账号：换成平台或第一个能用的自定义接口（都没有时留着，表单会拦住）
+  const source = drafted ?? usableSource(engine, ctx.source, ctx.sourceCtx, loggedIn) ?? 'self'
   const own = engine === ctx.engine ? ctx.ownModels : []
   // 不在这个来源列表里的模型不认：留着表单原来的，不拿它去换成列表第一个
   const wanted = draft.model && modelChoices(engine, source, ctx.sourceCtx, own).some(m => m.id === draft.model)

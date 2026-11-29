@@ -603,6 +603,19 @@ export const channelMessages = {
   'channels.agent.source.self': { zh: '自有账号', en: 'Own account' },
   'channels.agent.source.platform': { zh: '像素星空平台', en: 'PixelSky platform' },
   'channels.agent.source.signin': { zh: '登录像素星空后可用', en: 'Sign in to PixelSky first' },
+  'channels.agent.source.login': {
+    zh: '没登录 {engine}，用像素星空平台或自定义接口',
+    en: 'Not signed in to {engine}. Use the PixelSky platform or a custom API',
+  },
+  'channels.agent.engineUnauth': { zh: '{name}（未登录）', en: '{name} (not signed in)' },
+  'channels.agent.unauthNote': {
+    zh: '{engine} 没登录，只能用像素星空平台或自定义接口。',
+    en: '{engine} isn’t signed in, so it can only use the PixelSky platform or a custom API.',
+  },
+  'channels.agent.unauthBlocked': {
+    zh: '没登录 {engine}，自有账号用不了：登录像素星空，或在设置 › 模型渠道加一个接口。',
+    en: '{engine} isn’t signed in, so its own account can’t be used. Sign in to PixelSky or add an API in Settings › Model channels.',
+  },
   'channels.agent.source.noRoute': {
     zh: '平台上没有这个引擎能用的线路',
     en: 'No platform route works with this engine',

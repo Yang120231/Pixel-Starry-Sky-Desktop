@@ -10,6 +10,7 @@ import type { ProviderView } from '../../../../shared/types/providers'
 import {
   applyDraft,
   memberDraftContext,
+  memberEngines,
   modelChoices,
   modelForSource,
   pickRoute,
@@ -19,6 +20,7 @@ import {
   settingsForSource,
   sourceKeyOf,
   sourceOptions,
+  usableSource,
   type DraftContext,
   type SourceContext,
 } from './agentSource'
@@ -259,5 +261,59 @@ describe('一句话建成员：给模型的可选项', () => {
     const text = memberDraftContext(draftCtx, 200)
     expect(text.length).toBeLessThanOrEqual(200)
     expect(text).toMatch(/\(\d+ more not listed\)$/)
+  })
+})
+
+describe('没登录的引擎（docs/ui/channels-local-ai.md §3.1.0）', () => {
+  const gemini = { ...ctx, groups: [...groups, group('g-gemini', 1, ['gemini-3-pro'], ['antigravity'])] }
+
+  it('已就绪的在前、没登录的在后；没装、出错的和 Dot 不列', () => {
+    const list = memberEngines([
+      { id: 'antigravity', status: 'unauthenticated' },
+      { id: 'claude', status: 'ready' },
+      { id: 'codex', status: 'missing' },
+      { id: 'pixel', status: 'error' },
+      { id: 'dot', status: 'ready' },
+      { id: 'omp', status: 'ready' },
+    ] as const)
+    expect(list.map(e => e.id)).toEqual(['claude', 'omp', 'antigravity'])
+  })
+
+  it('没登录时自有账号灰掉，来源换成平台；平台用不了换成自定义接口；都没有是 null', () => {
+    expect(sourceOptions('antigravity', gemini, false)[0]).toMatchObject({ value: 'self', disabled: 'login' })
+    expect(usableSource('antigravity', 'self', gemini, false)).toBe('platform')
+    expect(usableSource('antigravity', 'self', gemini, true)).toBe('self')
+    expect(usableSource('codex', 'self', { ...ctx, email: null }, false)).toBe('custom:resp')
+    expect(usableSource('antigravity', 'self', { ...gemini, email: null }, false)).toBeNull()
+    // 原来的来源还能用就不动
+    expect(usableSource('codex', 'custom:resp', ctx, false)).toBe('custom:resp')
+  })
+
+  it('一句话建成员：没登录的引擎配了自有账号时换成平台，并告诉模型只能用平台或自定义接口', () => {
+    const draftCtx: DraftContext = {
+      ready: [
+        { id: 'claude', name: 'Claude Code' },
+        { id: 'antigravity', name: 'Antigravity', loggedIn: false },
+      ],
+      engine: 'claude',
+      source: 'self',
+      model: '',
+      groupId: null,
+      ownModels: own,
+      sourceCtx: gemini,
+      names: [],
+    }
+    const r = applyDraft({ engine: 'antigravity', source: 'self', reasons: {} }, draftCtx)
+    expect(r.values).toMatchObject({
+      engine: 'antigravity',
+      source: 'platform',
+      model: 'gemini-3-pro',
+      groupId: 'g-gemini',
+    })
+    expect(r.fields.source).toBeUndefined()
+    const text = memberDraftContext(draftCtx, 8000)
+    expect(text).toContain('- antigravity (Antigravity; not logged in: platform or custom sources only)')
+    expect(text).toContain('- self: the engine’s own account (engines: claude;')
+    expect(text).toContain('- gemini-3-pro: platform/antigravity')
   })
 })
