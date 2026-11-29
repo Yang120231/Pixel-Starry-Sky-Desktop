@@ -4,7 +4,14 @@
 import { useSyncExternalStore } from 'react'
 import type { AccountState } from '../../../../../shared/types/account'
 import { merge, nextState, parseSyncState, type SyncState } from './merge'
-import { SYNC_CATEGORIES, SYNC_ENTRIES, STORAGE_KEYS, resetEngineRead, type SyncCategory } from './registry'
+import {
+  SYNC_CATEGORIES,
+  SYNC_ENTRIES,
+  STORAGE_KEYS,
+  holdStorageEvents,
+  resetEngineRead,
+  type SyncCategory,
+} from './registry'
 
 export interface SyncPrefs {
   enabled: boolean
@@ -93,14 +100,24 @@ async function syncOnce(): Promise<void> {
     const conflict = Object.fromEntries(entries.flatMap(e => (e.conflict ? [[e.key, e.conflict]] : [])))
     const result = merge({ state, keys, local, cloud: pulled.settings, conflict })
     const before: Record<string, unknown> = {}
-    applying = true
-    try {
-      for (const [key, value] of Object.entries(result.apply)) {
-        before[key] = local[key] ?? null
-        await entries.find(e => e.key === key)!.write(value)
+    const applied = Object.keys(result.apply)
+    if (applied.length) {
+      // 用户说「设置自己变了」时靠它对上：只记键名，不记值
+      window.pixelsky?.log?.write('info', '设置云同步：用了云端的设置', {
+        keys: applied,
+        restored: result.restored,
+      })
+      applying = true
+      try {
+        await holdStorageEvents(async () => {
+          for (const [key, value] of Object.entries(result.apply)) {
+            before[key] = local[key] ?? null
+            await entries.find(e => e.key === key)!.write(value)
+          }
+        })
+      } finally {
+        applying = false
       }
-    } finally {
-      applying = false
     }
     let cloud = pulled.settings
     if (Object.keys(result.push).length) {
@@ -135,7 +152,9 @@ export async function undoRestore(): Promise<void> {
   const undo = status.restored
   if (!undo) return
   setStatus({ restored: null })
-  for (const [key, value] of Object.entries(undo)) await SYNC_ENTRIES.find(e => e.key === key)?.write(value)
+  await holdStorageEvents(async () => {
+    for (const [key, value] of Object.entries(undo)) await SYNC_ENTRIES.find(e => e.key === key)?.write(value)
+  })
   await syncNow()
 }
 

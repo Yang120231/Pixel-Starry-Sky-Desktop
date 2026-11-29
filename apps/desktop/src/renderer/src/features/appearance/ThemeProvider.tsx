@@ -90,7 +90,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     return () => media.removeEventListener('change', onChange)
   }, [])
 
-  // 其他窗口或设置云同步改了主题 / 动画（docs/ui/settings-sync.md）：重新读
+  // 其他窗口改了主题 / 动画，或设置云同步改了焦点动画、极简模式、边框（docs/ui/settings-sync.md；主题和动画不同步）：重新读
   useEffect(() => {
     const onStorage = (e: StorageEvent): void => {
       if (e.storageArea !== localStorage) return

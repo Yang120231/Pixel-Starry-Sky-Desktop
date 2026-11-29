@@ -4759,8 +4759,8 @@ export const catalog = {
     en: 'Sync settings',
   },
   'settings.sync.description': {
-    zh: '在登录同一账号的电脑之间同步偏好设置。只同步偏好设置，不同步密钥、会话和本机路径。',
-    en: 'Sync preferences across computers signed in to this account. Only preferences are synced — never keys, sessions or local paths.',
+    zh: '在登录同一账号的电脑之间同步偏好设置。只同步偏好设置，不同步密钥、会话和本机路径；浅色 / 深色和动画每台电脑各自设置。',
+    en: 'Sync preferences across computers signed in to this account. Only preferences are synced — never keys, sessions or local paths. Light / dark mode and animations stay per computer.',
   },
   'settings.sync.appearance': {
     zh: '外观',

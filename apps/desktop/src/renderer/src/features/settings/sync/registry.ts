@@ -53,10 +53,31 @@ function storageEntry(
       if (next === null) localStorage.removeItem(storage)
       else localStorage.setItem(storage, next)
       // 本窗口的设置模块靠 storage 事件重新读取（其他窗口浏览器会自己发）
-      window.dispatchEvent(
-        new StorageEvent('storage', { key: storage, oldValue: old, newValue: next, storageArea: localStorage }),
-      )
+      const event = new StorageEvent('storage', {
+        key: storage,
+        oldValue: old,
+        newValue: next,
+        storageArea: localStorage,
+      })
+      if (held) held.push(event)
+      else window.dispatchEvent(event)
     },
+  }
+}
+
+let held: StorageEvent[] | null = null
+/**
+ * 一轮写回本机期间先攒着 storage 事件，写完再一起发：同一个任务里发完，React 合成一次渲染，
+ * 配色、强调色、自定义主题一次换好，不会一项一项地闪
+ */
+export async function holdStorageEvents<T>(fn: () => Promise<T>): Promise<T> {
+  held = []
+  try {
+    return await fn()
+  } finally {
+    const events = held
+    held = null
+    for (const event of events) window.dispatchEvent(event)
   }
 }
 
@@ -103,13 +124,13 @@ function engineEntry(key: string): SyncEntry {
 
 export const SYNC_ENTRIES: readonly SyncEntry[] = [
   // 外观
-  storageEntry('desktop.theme', 'appearance', 'pixelsky.theme'),
+  // 浅色 / 深色 / 跟随系统（pixelsky.theme）和动画（pixelsky.motion）不同步：看这台电脑的屏幕、光线和系统设置，
+  // 同步过来会把本机选的覆盖掉（切回窗口时突然变成跟随系统）。云端旧版留下的 desktop.theme / desktop.motion 不再读
   storageEntry('desktop.palette', 'appearance', 'pixelsky.palette'),
   // 自定义主题：颜色同步，贴图只在本机（docs/ui/custom-theme.md）
   { ...storageEntry('desktop.customThemes', 'appearance', 'pixelsky.customThemes'), conflict: mergeThemeLists },
   storageEntry('desktop.customTheme', 'appearance', 'pixelsky.customTheme'),
   storageEntry('desktop.accent', 'appearance', 'pixelsky.accent'),
-  storageEntry('desktop.motion', 'appearance', 'pixelsky.motion'),
   storageEntry('desktop.paneFocusMotion', 'appearance', 'pixelsky.paneFocusMotion'),
   storageEntry('desktop.minimal', 'appearance', 'pixelsky.minimal'),
   storageEntry('desktop.workbenchFrame', 'appearance', 'pixelsky.workbenchFrame'),
