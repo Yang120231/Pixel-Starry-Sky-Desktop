@@ -75,6 +75,10 @@ export const goalMessages = {
   'goal.native.showComplete': { zh: '当前目标（已完成）：{p0}', en: 'Current goal (complete): {p0}' },
   'goal.native.paused': { zh: '目标已暂停', en: 'Goal paused' },
   'goal.native.resumed': { zh: '目标继续进行', en: 'Goal resumed' },
+  'goal.native.unblocked': {
+    zh: '目标已改回进行中（你回复了卡住的目标）',
+    en: 'Goal back in progress (you replied to the blocked goal)',
+  },
   'goal.native.cleared': { zh: '目标已清除', en: 'Goal cleared' },
   'goal.native.complete': { zh: '目标已完成：{p0}', en: 'Goal complete: {p0}' },
   'goal.native.blocked': {

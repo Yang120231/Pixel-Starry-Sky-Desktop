@@ -2409,6 +2409,64 @@ describe('Codex 目标模式（/goal，docs/ui/codex-goal.md）', () => {
     expect(stopped.messages().some(m => m.method === 'thread/goal/set')).toBe(false)
   })
 
+  it('卡住了：你回一条消息就改回进行中接着做；你要它暂停的不改；重开进程不再说一遍「卡住了」（docs/ui/codex-goal.md §2.2）', async () => {
+    const goalFile = join(root, 'goal.json')
+    const saved = (status: string) =>
+      writeFileSync(
+        goalFile,
+        JSON.stringify({
+          threadId: 'fake-thread',
+          objective: '部署并验收',
+          status,
+          tokenBudget: null,
+          tokensUsed: 0,
+          timeUsedSeconds: 0,
+          createdAt: 1,
+          updatedAt: 1,
+        }),
+      )
+    const env = { FAKE_CODEX_GOAL_TURNS: '2', FAKE_CODEX_GOAL_TURN_MS: '20', FAKE_CODEX_GOAL_FILE: goalFile }
+    // 卡住了：回的这条送进去以后改回进行中，Codex 接着做到完成
+    saved('blocked')
+    const blocked = setup(60_000, { env })
+    await host!.send(blocked.session.id, '已经把 UUID 加进名单了，接着做')
+    await wait(() => snap(blocked.session.id).goal?.status === 'complete' && snap(blocked.session.id).state === 'idle')
+    const rpc = rpcOf(blocked.messages)().map(m => m.method)
+    expect(rpc.indexOf('thread/goal/set')).toBeGreaterThan(rpc.indexOf('turn/start'))
+    expect(noticeTexts(blocked.session.id)).toEqual([NATIVE_TEXT.goalUnblocked, NATIVE_TEXT.goalComplete('部署并验收')])
+    await host!.shutdown()
+    host = undefined
+
+    // 你要它暂停的：发消息只跑这一轮，目标还是暂停
+    saved('paused')
+    const paused = setup(60_000, { env })
+    rmSync(paused.log, { force: true })
+    await host!.send(paused.session.id, '把刚才的结论再说一遍')
+    await wait(() => snap(paused.session.id).state === 'idle' && snap(paused.session.id).goal?.status === 'paused')
+    expect(rpcOf(paused.messages)().some(m => m.method === 'thread/goal/set')).toBe(false)
+    await host!.shutdown()
+    host = undefined
+
+    // 卡住了、进程重开：接上线程时 Codex 推来的现状不再说一遍「卡住了」；/goal 命令不算回复，不改回
+    saved('blocked')
+    const again = setup(60_000, { env })
+    await host!.send(again.session.id, '/goal')
+    await wait(() => noticeTexts(again.session.id).length === 1)
+    await host!.shutdown()
+    host = new EngineHost({
+      dataDir: join(root, 'engine'),
+      adapters: { codex: again.adapter },
+      emit: () => {},
+      idleMs: 60_000,
+    })
+    await host.send(again.session.id, '/goal')
+    await wait(() => noticeTexts(again.session.id).length === 2)
+    expect(rpcOf(again.messages)().some(m => m.method === 'thread/resume')).toBe(true)
+    expect(snap(again.session.id).goal?.status).toBe('blocked')
+    expect(noticeTexts(again.session.id)).not.toContain(NATIVE_TEXT.goalBlocked('部署并验收'))
+    rmSync(goalFile, { force: true })
+  })
+
   it('派发排队消息时 Codex 已经接着开了下一轮：消息用 turn/steer 接进那一轮，那一轮算这条消息的', async () => {
     const { session, events, messages } = setup(60_000, {
       env: { FAKE_CODEX_GOAL_TURNS: '1000', FAKE_CODEX_GOAL_TURN_MS: '150', FAKE_CODEX_GOAL_GAP: '0' },

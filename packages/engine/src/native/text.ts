@@ -65,6 +65,8 @@ export const NATIVE_TEXT = {
   goalShow: (objective: string, status: string) => `当前目标（${status}）：${objective}`,
   goalPaused: '目标已暂停',
   goalResumed: '目标继续进行',
+  /** 目标卡住时你发了消息：当成帮它解卡，目标改回进行中（docs/ui/codex-goal.md §2.2） */
+  goalUnblocked: '目标已改回进行中（你回复了卡住的目标）',
   goalCleared: '目标已清除',
   goalComplete: (objective: string) => `目标已完成：${objective}`,
   goalBlocked: (objective: string) => `目标卡住了，Codex 需要你帮忙：${objective}`,

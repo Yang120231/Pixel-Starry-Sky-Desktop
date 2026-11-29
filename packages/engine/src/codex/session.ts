@@ -1544,22 +1544,30 @@ export class CodexSession implements EngineSession {
         this.proc?.request('turn/interrupt', { threadId: this.threadId, turnId }).catch(() => {})
       }
       this.ctx.emit({ type: 'input_ack', id: userItemId, state: 'consumed', mode: 'normal' })
-      if (this.active === active) await this.releaseGoal()
+      if (this.active === active) await this.releaseGoal(text, userItemId)
     }
   }
   /**
-   * 关进程时暂停的目标（docs/ui/codex-goal.md §2.1）：消息已经送进这一轮，目标还是那次暂停的样子（期间没在别处改过）
-   * 就改回进行中。轮次进行中改不会多开一轮，这一轮做完 Codex 接着做
+   * 消息已经送进这一轮，目标改回进行中（轮次进行中改不会多开一轮，这一轮做完 Codex 接着做）：
+   * - 关进程时暂停的（docs/ui/codex-goal.md §2.1）：目标还是那次暂停的样子（期间没在别处改过）
+   * - 卡住了（§2.2）：你回的这条当成帮它解卡（Codex 只让用户恢复，模型自己改不回来）；
+   *   断线重连自动发的「继续」、斜杠命令不算。你要它暂停的不动
    */
-  private async releaseGoal(): Promise<void> {
+  private async releaseGoal(text: string, userItemId: string): Promise<void> {
     const held = this.ctx.record().goalHeldAt
-    if (held == null) return
-    this.ctx.holdGoal?.(null)
+    if (held != null) this.ctx.holdGoal?.(null)
     const goal = this.goalState
-    if (goal?.status !== 'paused' || goal.updatedAt !== held || !this.proc?.alive) return
-    await this.applyGoal(this.proc, { kind: 'resume' }).catch(error =>
-      log.info('目标没能改回进行中', { error: describeError(error) }),
-    )
+    if (!goal || !this.proc?.alive) return
+    const unheld = held != null && goal.status === 'paused' && goal.updatedAt === held
+    const unblock =
+      goal.status === 'blocked' && !userItemId.includes('-reconnect-') && !text.trimStart().startsWith('/')
+    if (!unheld && !unblock) return
+    try {
+      const next = await this.applyGoal(this.proc, { kind: 'resume' })
+      if (unblock && next?.status === 'active') this.goalNotice(NATIVE_TEXT.goalUnblocked)
+    } catch (error) {
+      log.info('目标没能改回进行中', { error: describeError(error) })
+    }
   }
   async update(patch: Partial<SessionSettings>): Promise<void> {
     const before = this.speedNext ?? speedOf(this.settings)
@@ -2593,7 +2601,8 @@ export class CodexSession implements EngineSession {
     if (sameGoal(prev, next)) return
     this.goalState = next
     this.ctx.emit({ type: 'goal', goal: next })
-    if (!announce || !next || prev?.status === next.status) return
+    // prev 为 null：进程刚开、接上线程时 Codex 推来的现状（重开进程前已经说过），不再说一遍
+    if (!announce || !next || !prev || prev.status === next.status) return
     const text =
       next.status === 'complete'
         ? NATIVE_TEXT.goalComplete(next.objective)

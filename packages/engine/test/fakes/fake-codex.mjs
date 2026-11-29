@@ -580,6 +580,8 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
             }
           : {}),
       })
+      // 和真 Codex 一样：接上线程时把目标现状推一遍（thread goal resume snapshot）
+      if (m.method === 'thread/resume' && goal) emitGoal()
       rateUpdate()
       break
     case 'thread/fork': {
