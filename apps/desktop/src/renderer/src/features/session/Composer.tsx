@@ -43,6 +43,7 @@ import { PlanReadyBar } from './PlanReadyBar'
 import { keyForConversation } from '@/features/search/ConversationFind'
 import { CYCLE_PERMISSION, TOGGLE_VOICE } from '@/features/layout/shortcuts'
 import { useSettings } from '@/features/settings/SettingsProvider'
+import { AgnesChip } from './AgnesChip'
 import { AttachmentChip } from './AttachmentChip'
 import { EffortMenu, PermissionMenu } from './ComposerMenus'
 import { ModelSourceMenu } from './ModelSourceMenu'
@@ -1410,6 +1411,7 @@ export function Composer({
               onOpenChannels={() => setMenuOpen(true)}
             />
           </span>
+          <AgnesChip sessionId={sessionId} />
           <ContextWindowButton sessionId={sessionId} engine={(live ?? demoSource).engine?.id ?? 'claude'} />
         </div>
         {chatgpt && sendControls}

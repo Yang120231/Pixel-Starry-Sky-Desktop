@@ -1,4 +1,5 @@
 import {
+  AgnesForeignRegistration,
   registerBundledDispatch,
   startDispatchBridge,
   trustedDispatchHook,
@@ -23,6 +24,7 @@ import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import type {
+  AgnesIssue,
   ApprovalDecision,
   AgentRun,
   ApprovalRequest,
@@ -516,8 +518,12 @@ const speedOf = (s: Pick<SessionSettings, 'fast' | 'ultrafast'>): Speed =>
 export class CodexSession implements EngineSession {
   private dispatchBridge?: Awaited<ReturnType<typeof startDispatchBridge>>
   private dispatchMode?: DispatchMode
-  private dispatchSetupError: string | null = null
-  private dispatchNotice: string | null = null
+  /** 起派遣组件时没成功的原因（docs/ui/codex-subagent-model.md §11） */
+  private dispatchSetupIssue: AgnesIssue | null = null
+  /** 这次起进程时把指向别处的旧登记换成了当前位置：下一轮开始时在对话里说一行 */
+  private dispatchReplaced: string | null = null
+  /** 最近一次检查的结果，跟着 flags 报给界面（输入框旁小灰标、设置卡状态行） */
+  private agnes: { at: number; issue: AgnesIssue | null } | null = null
   private dispatchAbort = new AbortController()
 
   private async evaluateDispatch(input: DispatchRequest, signal: AbortSignal): Promise<DispatchDecision> {
@@ -788,8 +794,8 @@ export class CodexSession implements EngineSession {
     this.dispatchMode = advisor?.dispatchMode
     this.routeModels = launched.routeModels
     this.subagentSkipped = launched.subagentSkipped
-    this.dispatchSetupError = null
-    this.dispatchNotice = null
+    this.dispatchSetupIssue = null
+    this.dispatchReplaced = null
     // Never enable a bridge using environment variables inherited from a different app/session.
     delete launched.env.PIXELSKY_AGNES_MODE
     delete launched.env.PIXELSKY_AGNES_URL
@@ -797,13 +803,24 @@ export class CodexSession implements EngineSession {
     if (this.dispatchMode) {
       try {
         if (this.options.dispatchBundle)
-          await registerBundledDispatch(this.launcher, this.env, this.options.dispatchBundle)
+          this.dispatchReplaced = (
+            await registerBundledDispatch(
+              this.launcher,
+              this.env,
+              this.options.dispatchBundle,
+              undefined,
+              advisor?.replaceRegistration ?? null,
+            )
+          ).replaced
         if (this.closed) throw new Error('Codex session is closed')
         this.dispatchBridge = await startDispatchBridge((input, signal) => this.evaluateDispatch(input, signal))
         Object.assign(launched.env, this.dispatchBridge.env, { PIXELSKY_AGNES_MODE: this.dispatchMode })
       } catch (error) {
         if (this.closed) throw error
-        this.dispatchSetupError = describeError(error)
+        this.dispatchSetupIssue =
+          error instanceof AgnesForeignRegistration
+            ? { kind: 'foreign', location: error.location }
+            : { kind: 'setup', message: error instanceof Error ? error.message : describeError(error) }
       }
     }
     const localDispatch = this.dispatchBridge
@@ -1386,30 +1403,46 @@ export class CodexSession implements EngineSession {
       }
       if (advisor?.dispatchMode) {
         const mode = advisor.dispatchMode
-        let issue = this.dispatchSetupError
-        if (!routeSupportsAdvice) issue = '当前线路不支持 Agnes 派遣评估。'
-        else if (this.dispatchMode !== mode) issue = '设置已变更，请重新打开本机 Codex 会话。'
+        let issue: AgnesIssue | null = this.dispatchSetupIssue
+        if (!routeSupportsAdvice) issue = { kind: 'route' }
+        else if (this.dispatchMode !== mode) issue = { kind: 'settings' }
         else if (!issue) {
           const hooks = this.dispatchBridge
             ? await this.proc!.request('hooks/list', { threadId: this.threadId }, 2_000).catch(() => null)
             : null
-          if (!trustedDispatchHook(hooks))
-            issue = '请在同一 Codex 配置的 /hooks 中确认信任 Agnes 内置钩子，再重新打开此会话。'
+          if (!trustedDispatchHook(hooks)) issue = { kind: 'hooks' }
         }
         if (this.active !== active || this.closed) return
-        if (issue && mode === 'force') throw new Error(`Agnes 强制派遣未启动：${issue}`)
-        if (issue && issue !== this.dispatchNotice)
+        // 强制档也记下（设置卡看得到原因），再报错停下
+        if (issue && mode === 'force') {
+          this.agnes = { at: Date.now(), issue }
+          this.emitFlags()
+          throw new Error(
+            `Agnes 强制派遣没启动：${agnesIssueText(issue)}。到「设置 › Agnes」可以处理，或先切回「建议」档。`,
+          )
+        }
+        const replaced = this.dispatchReplaced
+        this.dispatchReplaced = null
+        if (replaced)
           this.ctx.emit({
             type: 'item_completed',
             item: {
               kind: 'notice',
               id: `cx-agnes-${Date.now()}-${++this.noticeSeq}`,
-              level: 'warn',
-              text: `Agnes 派遣评估不可用，本次保持 Codex 默认派遣。${issue}`,
+              level: 'info',
+              text: `Agnes 组件原来登记在另一个位置（${replaced}），已改用当前安装的。`,
               detail: null,
             },
           })
-        this.dispatchNotice = issue
+        // 「建议」档没用上不进对话（Codex 照常干活）：记成状态，界面在输入框旁和设置卡上显示（§11.5）
+        if (issue && JSON.stringify(issue) !== JSON.stringify(this.agnes?.issue ?? null))
+          log.warn('Agnes 派遣没用上', { threadId: this.threadId, reason: agnesIssueText(issue) })
+        this.agnes = { at: Date.now(), issue }
+        this.emitFlags()
+      } else if (this.agnes) {
+        // 关掉了 Agnes：清掉旧状态，输入框旁的小灰标跟着消失
+        this.agnes = null
+        this.emitFlags()
       }
       if (this.active !== active || this.closed) return
       let evaluatorStatus = !advisor?.evaluator
@@ -1721,6 +1754,7 @@ export class CodexSession implements EngineSession {
         fastBlocked: hint,
         fastPending: this.speedNext !== null,
         ultracodeAvailable: false,
+        ...(this.agnes ? { agnes: this.agnes } : {}),
       },
     })
   }
@@ -2795,4 +2829,20 @@ export function extraDirsNote(dirs: readonly string[]): string {
     'This project also includes these folders besides the working directory. You can read and edit files in them:',
     ...dirs.map(dir => `- ${dir}`),
   ].join('\n')
+}
+
+/** Agnes 没用上的原因说成一句话（强制档报错、日志；界面按 kind 自己翻译） */
+export function agnesIssueText(issue: AgnesIssue): string {
+  switch (issue.kind) {
+    case 'foreign':
+      return `Codex 里的 Agnes 组件登记指向 ${issue.location ?? '别处'}，不是像素星空自带的`
+    case 'hooks':
+      return 'Agnes 的钩子还没被信任，在 Codex 里运行 /hooks 把它标为信任后重新打开会话'
+    case 'settings':
+      return '设置改过了，重新打开这个会话后生效'
+    case 'route':
+      return '当前线路不支持 Agnes 派遣建议'
+    default:
+      return issue.message ?? '内置组件没有启动'
+  }
 }

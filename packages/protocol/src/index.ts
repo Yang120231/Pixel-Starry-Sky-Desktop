@@ -113,6 +113,7 @@ export type {
   SendReceipt,
   SessionDefaults,
   SessionFlags,
+  AgnesIssue,
   McpOp,
   McpOpKind,
   McpOpResult,

@@ -23,6 +23,7 @@ vi.mock('@/features/engine', () => ({
     sel({
       config: { codex: { subagentAdvisor: mockAdvisor } },
       modelDetails: {},
+      snapshots: {},
     }),
 }))
 

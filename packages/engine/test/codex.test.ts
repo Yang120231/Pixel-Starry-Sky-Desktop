@@ -2000,9 +2000,24 @@ describe('Codex app-server adapter', () => {
         .items.some(i => i.kind === 'assistant' && i.text.includes('dispatch decision: fake-plain')),
     )
     expect(evaluate).not.toHaveBeenCalled()
-    expect(host!.open(session.id).items.some(i => i.kind === 'notice' && i.text.includes('Agnes 强制派遣未启动'))).toBe(
+    expect(host!.open(session.id).items.some(i => i.kind === 'notice' && i.text.includes('Agnes 强制派遣没启动'))).toBe(
       false,
     )
+  })
+
+  it('Agnes 建议档钩子没信任：照常开工，对话里不出提示，原因记在 flags 里（docs/ui/codex-subagent-model.md §11.5）', async () => {
+    const { session, messages } = setup(60_000, {
+      env: { FAKE_CODEX_PROVIDER: 'openai' },
+      launch: {
+        subagentAdvisor: { evaluator: 'fake-plain', dispatchMode: 'suggest', models: [null, 'fake-plain', null] },
+      },
+    })
+    await host!.send(session.id, 'ordinary parent message')
+    await wait(() => !!host!.open(session.id).flags?.agnes)
+    await wait(() => messages().some(m => m.method === 'turn/start'))
+    const snapshot = host!.open(session.id)
+    expect(snapshot.flags?.agnes?.issue).toEqual({ kind: 'hooks' })
+    expect(snapshot.items.some(i => i.kind === 'notice' && i.text.includes('Agnes'))).toBe(false)
   })
 
   it('refuses an Agnes force-mode turn when the native dispatch hook is not trusted', async () => {
@@ -2014,7 +2029,7 @@ describe('Codex app-server adapter', () => {
     })
     await host!.send(session.id, 'ordinary parent message')
     await wait(() =>
-      host!.open(session.id).items.some(i => i.kind === 'notice' && i.text.includes('Agnes 强制派遣未启动')),
+      host!.open(session.id).items.some(i => i.kind === 'notice' && i.text.includes('Agnes 强制派遣没启动')),
     )
     expect(messages().some(m => m.method === 'turn/start')).toBe(false)
   })

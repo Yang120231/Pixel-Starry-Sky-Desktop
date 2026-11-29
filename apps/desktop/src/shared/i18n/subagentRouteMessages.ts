@@ -325,6 +325,53 @@ export const subagentRouteMessages = {
     en: 'How many can run at once in a session; the rest wait in line.',
   },
   'subagentRoute.minutes': { zh: '{n} 分钟', en: '{n} min' },
+  // Agnes「建议」档没用上：输入框旁小灰标、设置卡状态行（docs/ui/codex-subagent-model.md §11.5）
+  'agnesStatus.chip': { zh: 'Agnes 没用上', en: 'Agnes inactive' },
+  'agnesStatus.chipTitle': {
+    zh: '{p0}点开「设置 › 子智能体」处理。',
+    en: '{p0} Open Settings › Subagents to fix it.',
+  },
+  'agnesStatus.foreign': {
+    zh: 'Codex 里的 Agnes 组件登记指向 {p0}，不是像素星空自带的。',
+    en: 'The Agnes component registered in Codex points to {p0}, not the one bundled with Pixel Starry Sky.',
+  },
+  'agnesStatus.hooks': {
+    zh: 'Agnes 的钩子还没被信任：在 Codex 里运行 /hooks，把「pixelsky-agnes-dispatch」标为信任后重新打开会话。',
+    en: 'The Agnes hook is not trusted yet: run /hooks in Codex, trust "pixelsky-agnes-dispatch", then reopen the session.',
+  },
+  'agnesStatus.settings': {
+    zh: '设置改过了，重新打开这个会话后生效。',
+    en: 'Settings changed; reopen this session to apply them.',
+  },
+  'agnesStatus.route': {
+    zh: '这条线路不支持 Agnes 派遣建议。',
+    en: 'This route does not support Agnes dispatch advice.',
+  },
+  'agnesStatus.setup': { zh: '内置组件没有启动：{p0}', en: 'The bundled component did not start: {p0}' },
+  'agnesStatus.lastIssue': {
+    zh: '最近一次没用上：{p0}Codex 照常干活，只是没有模型建议。',
+    en: 'Last time it was inactive: {p0} Codex kept working, just without model advice.',
+  },
+  'agnesStatus.lastOk': { zh: '最近一次正常', en: 'Working last time' },
+  'agnesStatus.when': { zh: '{p0} · {p1}', en: '{p0} · {p1}' },
+  'agnesStatus.replace': { zh: '改用像素星空自带的', en: 'Use the bundled one' },
+  'agnesStatus.replaceTitle': {
+    zh: '替换 Codex 里的 Agnes 组件登记？',
+    en: 'Replace the Agnes registration in Codex?',
+  },
+  'agnesStatus.replaceBody': {
+    zh: '现在指向 {p0}。替换后改用像素星空自带的，原来那个组件在 Codex 里就不能用了。下次打开 Codex 会话时生效。',
+    en: 'It currently points to {p0}. After replacing it, Codex uses the bundled one and the original component stops working there. Takes effect the next time a Codex session opens.',
+  },
+  'agnesStatus.replaceConfirm': { zh: '替换', en: 'Replace' },
+  'agnesStatus.cancel': { zh: '取消', en: 'Cancel' },
+  'agnesStatus.replacePending': {
+    zh: '已同意替换，重新打开 Codex 会话后生效。',
+    en: 'Replacement approved; it applies when a Codex session reopens.',
+  },
+  'agnesStatus.copyCommand': { zh: '复制命令', en: 'Copy command' },
+  'agnesStatus.copyHooks': { zh: '复制 /hooks', en: 'Copy /hooks' },
+  'agnesStatus.copied': { zh: '已复制', en: 'Copied' },
   'subagentRoute.advisor.title': { zh: 'Agnes 子智能体模型建议', en: 'Agnes subagent model advice' },
   'subagentRoute.advisor.hint': {
     zh: '适用于 Codex 会话，只建议你在下方选中、并且会话所在的线路里有的模型。按子任务难度匹配模型与推荐推理强度，不会切换主模型或自动派出子智能体。',

@@ -102,6 +102,18 @@ export interface SessionFlags {
    * model 是会话记录里的模型名：记录换了模型、进程还没跟上时不算数，界面改按模型目录。没报告时省略
    */
   efforts?: { model: string | null; efforts: import('./base').Effort[] }
+  /**
+   * Codex 开着 Agnes 派遣时，这个进程最近一次检查的结果（docs/ui/codex-subagent-model.md §11）：
+   * issue 为 null 是正常；「建议」档没用上时不进对话，界面在输入框旁和设置卡上显示
+   */
+  agnes?: { at: number; issue: AgnesIssue | null }
+}
+
+/** Agnes 派遣没用上的原因：foreign 登记指向别处（location）、hooks 钩子没信任、settings 设置改了要重开会话、route 线路不支持、setup 其它（message） */
+export interface AgnesIssue {
+  kind: 'foreign' | 'hooks' | 'settings' | 'route' | 'setup'
+  location?: string
+  message?: string
 }
 
 /** 一个会话在界面上需要的全部状态 */

@@ -11,6 +11,11 @@ export interface SubagentAdvisor {
   evaluatorPicksModel?: true
   /** Explicit additions to the opt-in evaluator pool, without a fixed tier. */
   extraModels?: string[]
+  /**
+   * 用户在设置卡上同意替换的 Codex 里 Agnes 登记位置（docs/ui/codex-subagent-model.md §11）：
+   * 下次开会话时，现在登记的位置和它完全一样才替换成像素星空自带的
+   */
+  replaceRegistration?: string
   /** Light, medium, difficult, expert. The fourth slot may be absent in older settings. */
   models: [string | null, string | null, string | null, (string | null)?]
 }
@@ -31,13 +36,21 @@ export function codexSubagentModels(o: {
 
 export function parseSubagentAdvisor(value: unknown): SubagentAdvisor | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
-  const { evaluator, models, evaluatorPicksModel, extraModels, dispatchMode } = value as Record<string, unknown>
+  const { evaluator, models, evaluatorPicksModel, extraModels, dispatchMode, replaceRegistration } = value as Record<
+    string,
+    unknown
+  >
   const model = (id: unknown): id is string | null =>
     id === null || (typeof id === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/.test(id))
   if (!model(evaluator) || !Array.isArray(models) || ![3, 4].includes(models.length) || !models.every(model))
     return null
   if (dispatchMode !== undefined && dispatchMode !== 'suggest' && dispatchMode !== 'force') return null
   if (evaluatorPicksModel !== undefined && typeof evaluatorPicksModel !== 'boolean') return null
+  if (
+    replaceRegistration !== undefined &&
+    (typeof replaceRegistration !== 'string' || !replaceRegistration || replaceRegistration.length > 2000)
+  )
+    return null
   if (
     extraModels !== undefined &&
     (!Array.isArray(extraModels) ||
@@ -48,6 +61,7 @@ export function parseSubagentAdvisor(value: unknown): SubagentAdvisor | null {
   return {
     evaluator,
     ...(dispatchMode ? { dispatchMode } : {}),
+    ...(typeof replaceRegistration === 'string' ? { replaceRegistration } : {}),
     models: models.length === 4 ? [models[0], models[1], models[2], models[3]] : [models[0], models[1], models[2]],
     ...(Array.isArray(extraModels) && extraModels.length ? { extraModels: [...new Set(extraModels)] } : {}),
     ...(evaluator && evaluatorPicksModel === true ? { evaluatorPicksModel: true as const } : {}),

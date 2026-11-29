@@ -94,7 +94,7 @@ export type { ApprovalDecision, ApprovalRequest, Question, QuestionOption } from
 export type { AgentRun, AgentRuns, BackgroundTask, SubagentStatus, TaskOutput, WorkflowRun } from './agents'
 export type { GoalAction, GoalStatus, SessionGoal } from './goal'
 export { GOAL_NO_ENGINE, GOAL_NO_PROCESS, parseGoalCommand } from './goal'
-export type { EngineEvent, HostEvent, OpenedSession, SessionFlags, SessionSnapshot } from './events'
+export type { AgnesIssue, EngineEvent, HostEvent, OpenedSession, SessionFlags, SessionSnapshot } from './events'
 export type {
   AccountAutoSwitch,
   AccountEngine,

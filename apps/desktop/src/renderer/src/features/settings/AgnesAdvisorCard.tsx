@@ -9,6 +9,7 @@ import { Segmented, Select, Switch } from '@/ui'
 import { sourceReach } from './codexSources'
 import { sourcesHint, useCodexModels } from './CodexSubagentCard'
 import { SourceReachList } from './SourceReachList'
+import { AgnesStatusRow } from './AgnesStatusRow'
 
 type DispatchChoice = 'suggest' | 'force'
 
@@ -75,6 +76,8 @@ export function AgnesAdvisorCard() {
 
         {advisor && (
           <>
+            {/* 最近一次有没有用上（docs/ui/codex-subagent-model.md §11.5） */}
+            {advisor.dispatchMode && <AgnesStatusRow advisor={advisor} onError={setError} />}
             {/* 派遣执行方式：建议 / 强制 两档 */}
             <div className="flex flex-wrap items-start justify-between gap-3 px-4 py-3">
               <div className="min-w-0 flex-1">
