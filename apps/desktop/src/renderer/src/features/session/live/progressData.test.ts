@@ -188,11 +188,15 @@ describe('按轮次的进度（docs/ui/progress-card.md §11）', () => {
     expect(plan?.steps).toHaveLength(2)
   })
 
-  it('做完两步起能收成一行；全做完时列全', () => {
+  it('超过 8 步、做完两步起才收成一行；步骤少时留在原位；全做完时列全', () => {
     const fold = (statuses: TodoStep['status'][]) => canFoldDone(currentPlan([todo(statuses)], true)!)
-    expect(fold(['completed', 'pending'])).toBe(false)
-    expect(fold(['completed', 'completed', 'in_progress'])).toBe(true)
-    expect(fold(['completed', 'completed'])).toBe(false)
+    const long = (done: number, total: number): TodoStep['status'][] =>
+      Array.from({ length: total }, (_, i) => (i < done ? 'completed' : 'pending'))
+    expect(fold(['completed', 'completed', 'in_progress'])).toBe(false)
+    expect(fold(long(2, 8))).toBe(false)
+    expect(fold(long(1, 9))).toBe(false)
+    expect(fold(long(2, 9))).toBe(true)
+    expect(fold(long(9, 9))).toBe(false)
   })
 
   it('执行那一行：取这一轮最后一份计划；没做完写停在哪一步', () => {

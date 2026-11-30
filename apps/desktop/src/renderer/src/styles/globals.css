@@ -318,6 +318,54 @@
 @utility fade-in {
   animation: fade-in var(--dur-base) var(--ease-out);
 }
+/* 步骤圈（StepMark，docs/ui/progress-card.md §12）：一个圈三种画法，靠虚线长度过渡。r=6.25，周长约 39.3 */
+.step-mark {
+  overflow: visible;
+}
+.step-mark .ring {
+  fill: none;
+  stroke: var(--text-faint);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-dasharray: 2.45 2.46;
+  transform-box: fill-box;
+  transform-origin: center;
+  transition:
+    stroke-dasharray var(--dur-expand) var(--ease-out),
+    stroke var(--dur-base) var(--ease-out),
+    fill var(--dur-base) var(--ease-out);
+}
+.step-mark .tick {
+  fill: none;
+  stroke: var(--bg-surface);
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 9;
+  stroke-dashoffset: 9;
+  transition: stroke-dashoffset var(--dur-expand) var(--ease-out) var(--dur-fast);
+}
+.step-mark .dot {
+  fill: var(--active);
+}
+.step-mark[data-status='in_progress'] .ring {
+  stroke: var(--active);
+  stroke-dasharray: 26 13.3;
+}
+.step-mark[data-idle] .ring {
+  stroke-dasharray: 39.3 0;
+}
+.step-mark[data-status='completed'] .ring {
+  stroke: var(--success);
+  fill: var(--success);
+  stroke-dasharray: 39.3 0;
+}
+.step-mark[data-status='completed'] .tick {
+  stroke-dashoffset: 0;
+}
+:root[data-motion='off'] .step-mark :is(.ring, .tick) {
+  transition: none;
+}
 @keyframes fade-in {
   from {
     opacity: 0;

@@ -40,6 +40,7 @@ import { connectorCall } from './connectorActivity'
 import { AnsiText } from '@/ui/code/AnsiText'
 import { useOpenTrace } from './trace'
 import { StepMark } from './ProgressCard'
+import { useProgressOpen } from './progressOpen'
 import { StatusDot } from './StatusDot'
 import { rowLook, useLiveOwned } from './liveOwner'
 import { UserText } from './UserText'
@@ -1181,7 +1182,9 @@ function ToolRowBody({ item }: { item: ItemOf<'command' | 'file_change' | 'tool'
 export function TodoCard({ item }: { item: ItemOf<'todo'> }) {
   useI18n()
   const { open, toggle, fold } = useFold(item.id, item.steps.length > 0, useRowMode().mode === 'detailed')
-  if (item.steps.length === 0) return null
+  // 这份计划正显示在展开的进度卡片里：这一行不重复；卡片收起、关掉、这一轮结束后照旧
+  const inCard = useProgressOpen(item.id)
+  if (item.steps.length === 0 || inCard) return null
   const done = item.steps.filter(s => s.status === 'completed').length
   const current = item.steps.find(s => s.status === 'in_progress')
   const note = current

@@ -94,8 +94,12 @@ export function progressAgents(
 /** 做完几步起收成一行：只做完一步时收起来也是一行，不如直接写是哪一步 */
 const FOLD_DONE_FROM = 2
 
+/** 步骤多过这个数才收：平时做完的留在原位变淡，看得到整份计划（docs/ui/progress-card.md §12） */
+const FOLD_STEPS_OVER = 8
+
 /** 已完成的步骤能不能收成一行：全做完时列全，看得到做了什么 */
-export const canFoldDone = (plan: Plan): boolean => plan.done >= FOLD_DONE_FROM && plan.done < plan.steps.length
+export const canFoldDone = (plan: Plan): boolean =>
+  plan.steps.length > FOLD_STEPS_OVER && plan.done >= FOLD_DONE_FROM && plan.done < plan.steps.length
 
 /** 这一轮计划的结果（写在执行那一行上，docs/ui/progress-card.md §11）：stoppedAt 是没做完时停在哪一步 */
 export function planResult(items: readonly Item[]): { done: number; total: number; stoppedAt: string | null } | null {

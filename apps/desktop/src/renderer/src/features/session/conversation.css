@@ -112,6 +112,10 @@
   contain-intrinsic-block-size: auto 24px;
   overflow-clip-margin: 8px;
 }
+/* 条目自己决定不显示时（待办行在进度卡片展开时让位，progressOpen.ts）：外面这层不留占位高度和间距 */
+[data-search-item]:empty {
+  display: none;
+}
 .conversation-message {
   width: 100%;
   min-width: 0;

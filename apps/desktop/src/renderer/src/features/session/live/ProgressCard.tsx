@@ -17,7 +17,7 @@ import {
 } from 'lucide-react'
 import { settledResizeObserver } from '@/features/panes/motion'
 import type { SessionSnapshot, TodoStep } from '@pixelsky/protocol'
-import { IconButton, Spinner, cn } from '@/ui'
+import { IconButton, cn } from '@/ui'
 import { elapsed, formatDuration, RUN_STATE_LABEL, shortModel, type RunState } from './agentTrace'
 import {
   activeStep,
@@ -33,6 +33,8 @@ import {
 import { activityTooltip, agentActivity, agoText } from './agentActivity'
 import { useFirstSeen } from './useFirstSeen'
 import { useOpenTrace } from './trace'
+import { markProgressOpen } from './progressOpen'
+import { useSubagentView } from '@/features/settings/subagentView'
 import { effortLabel } from '@/features/engine/labels'
 import { FeatureTip } from '@/features/tips/FeatureTip'
 
@@ -102,23 +104,25 @@ export function useProgress(snapshot: SessionSnapshot | null, docked = false): P
 }
 
 /**
- * 步骤前的圆圈：完成绿底打勾、进行中橙色转圈（和侧边栏、底部状态行同一个 Spinner）、未开始空心。
- * live 为假（历史里的待办快照）时进行中只画一个不动的橙点，不然已经结束的一轮里会有个转圈一直转
+ * 步骤前的圆圈（docs/ui/progress-card.md §12，照 Claude 桌面版的任务清单）：未开始是虚线圈，进行中是一段转着的橙色弧，
+ * 完成是绿底打勾。同一个圈靠虚线长度过渡（globals.css 的 .step-mark），状态变了不是换图标。
+ * live 为假（历史里的待办快照、等你批准时）进行中画不动的橙圈加一个点，不然已经结束的一轮里会有个圈一直转
  */
 export function StepMark({ status, live = true }: { status: TodoStep['status']; live?: boolean }) {
+  const idle = status === 'in_progress' && !live
   return (
-    <span
-      className={cn(
-        'mt-[3px] inline-flex size-[14px] shrink-0 items-center justify-center rounded-full',
-        status === 'completed' && 'border border-success bg-success text-surface',
-        status === 'in_progress' && !live && 'border border-active',
-        status === 'pending' && 'border border-line-strong',
-      )}
+    <svg
+      viewBox="0 0 16 16"
+      aria-hidden
+      data-status={status}
+      data-idle={idle ? '' : undefined}
+      className="step-mark mt-[3px] size-[14px] shrink-0"
     >
-      {status === 'completed' && <Check size={10} strokeWidth={3} />}
-      {status === 'in_progress' && live && <Spinner size={11} className="text-active!" />}
-      {status === 'in_progress' && !live && <span className="size-1.5 rounded-full bg-active" />}
-    </span>
+      {/* 转圈用 Tailwind 的 animate-spin：关闭动画、各处转圈同节奏的规则都认它 */}
+      <circle className={cn('ring', status === 'in_progress' && live && 'animate-spin')} cx="8" cy="8" r="6.25" />
+      <path className="tick" d="M5.2 8.3l1.9 1.9 3.7-4" />
+      {idle && <circle className="dot" cx="8" cy="8" r="2.2" />}
+    </svg>
   )
 }
 
@@ -157,8 +161,7 @@ function summary(plan: Plan | null, agents: ProgressAgent[], finished: boolean):
   return parts.join(' · ')
 }
 
-/** quiet：停靠在概况里，顶上「正在」行已经是强调色胶囊，当前步骤只加粗（D274） */
-function Steps({ plan, working, quiet }: { plan: Plan; working: boolean; quiet?: boolean }) {
+function Steps({ plan, working }: { plan: Plan; working: boolean }) {
   const { steps } = plan
   const list = useRef<HTMLOListElement>(null)
   const active = activeStep(steps)
@@ -200,17 +203,18 @@ function Steps({ plan, working, quiet }: { plan: Plan; working: boolean; quiet?:
           <li
             key={i}
             aria-current={i === active ? 'step' : undefined}
-            className={cn(
-              'flex items-start gap-2 rounded-md px-1.5 py-[3px] text-list',
-              i === active && !quiet && 'bg-accent-soft',
-            )}
+            className="flex items-start gap-2 rounded-md px-1.5 py-[3px] text-list"
           >
             <StepMark status={s.status} live={working} />
             <span
               className={cn(
-                'min-w-0 break-words',
-                s.status === 'completed' ? 'text-fg-muted' : 'text-fg',
-                i === active && 'font-medium',
+                'min-w-0 break-words transition-colors duration-(--dur-base)',
+                // 三级：正在做最亮加粗，没开始次一级，做完的再淡一级（最淡的 fg-faint 在浅色下对比度不够）
+                i === active
+                  ? 'font-semibold text-fg'
+                  : s.status === 'completed'
+                    ? 'text-fg-muted'
+                    : 'text-fg-secondary',
               )}
             >
               {s.text}
@@ -238,13 +242,18 @@ function Agents({
   agents,
   divided,
   onStop,
+  brief,
+  onView,
 }: {
   agents: ProgressAgent[]
   divided: boolean
   onStop?: (ids: string[]) => Promise<string[]>
+  /** 对话里已经有每个子智能体的小框：这里只留一行（个数、全部停止、查看），不再逐个列（docs/ui/progress-card.md §13） */
+  brief?: boolean
+  onView?: () => void
 }) {
   const openTrace = useOpenTrace()
-  const now = useNow(agents.some(a => a.state === 'running'))
+  const now = useNow(!brief && agents.some(a => a.state === 'running'))
   const seen = useFirstSeen()
   const [stopping, setStopping] = useState<Set<string>>(() => new Set())
   const stop = (ids: string[]): void => {
@@ -256,10 +265,19 @@ function Agents({
   const running = agents.filter(a => a.state === 'running' && a.background && !stopping.has(a.id)).map(a => a.id)
   return (
     <div className={cn('px-1.5', divided && 'mt-1.5 border-t border-line-subtle pt-1.5')}>
-      <div className="flex items-center justify-between px-1.5 pb-0.5 text-meta text-fg-faint">
+      <div
+        data-progress-agents={brief ? 'brief' : ''}
+        className="flex items-center gap-1 px-1.5 pb-0.5 text-meta text-fg-faint"
+      >
         <span>
           {tr('session.progress.subagents')} <span className="tabular-nums">{agents.length}</span>
         </span>
+        <span className="flex-1" />
+        {brief && onView && (
+          <button type="button" onClick={onView} className="press rounded px-1 hover:bg-hover hover:text-fg-secondary">
+            {tr('session.progress.viewAgents')}
+          </button>
+        )}
         {onStop && running.length > 0 && (
           <button
             type="button"
@@ -271,8 +289,9 @@ function Agents({
           </button>
         )}
       </div>
-      <ul className="flex max-h-[11rem] flex-col overflow-y-auto">
-        {agents.map(a => {
+      <ul hidden={brief} className="flex max-h-[11rem] flex-col overflow-y-auto [&[hidden]]:hidden">
+        {/* 缩成一行时不渲染各行：它们每秒刷新用时 */}
+        {(brief ? [] : agents).map(a => {
           const time = elapsed(a, a.state, now)
           return (
             <li key={a.id} className="group relative flex items-start">
@@ -476,6 +495,13 @@ export function ProgressCard({
     if (!docked) saveCollapsed(!collapsed)
   }
   const open = over || (placed !== null && !collapsed)
+  // 对话区里的卡片展开着：同一份计划的待办行不再重复显示（progressOpen.ts）
+  useLayoutEffect(() => (open && !docked && planId ? markProgressOpen(planId) : undefined), [open, docked, planId])
+  // 对话里已经有每个子智能体的小框时，卡片里只留一行。照旧逐个列的：没有计划（卡片只有子智能体）、后台续跑、
+  // 有后台子智能体（只有它们能单独停，派出它们的小框可能在已经收起的上一轮里）、别的显示方式
+  const subagentView = useSubagentView()
+  const briefAgents =
+    !!plan && !docked && !progress.background && subagentView === 'box' && agents.every(a => !a.background)
   const finished = !open && allDone
   const step = plan ? plan.steps[activeStep(plan.steps)] : undefined
   const current = open ? undefined : step
@@ -513,7 +539,7 @@ export function ProgressCard({
           data-progress-strip
           className="conversation-inset conversation-reading conversation-reading-strips shrink-0 pt-3"
         >
-          <div className="conversation-message flex h-9 items-center gap-2 rounded-lg border border-line bg-popover pr-1.5 pl-3 whitespace-nowrap">
+          <div className="conversation-message flex h-9 items-center gap-2 rounded-lg border border-line-card bg-popover pr-1.5 pl-3 whitespace-nowrap">
             <span className="text-list font-medium text-fg">{tr('session.progress.title')}</span>
             {/* 有当前步骤时，特别窄就让给它（conversation.css）；没有时这一句是唯一的信息，一直留着 */}
             <span
@@ -522,8 +548,9 @@ export function ProgressCard({
             >
               {summary(plan, agents, allDone)}
             </span>
-            {step ? (
-              <div className="flex min-w-0 flex-1 items-start gap-1.5 rounded-sm bg-accent-soft px-1.5 py-px text-list font-medium text-fg">
+            {/* 卡片展开着（窄的时候盖在这一条下面）：当前步骤卡片里有，这里不重复 */}
+            {step && !open ? (
+              <div className="flex min-w-0 flex-1 items-start gap-1.5 text-list font-semibold text-fg">
                 <StepMark status="in_progress" live={progress.working} />
                 <span title={step.text} className="min-w-0 truncate">
                   {step.text}
@@ -557,16 +584,24 @@ export function ProgressCard({
               ? // 概况里的卡片底色和圆角在停靠位置上（OverviewPanel），这里不画框
                 'py-0'
               : cn(
-                  'pop-in absolute z-20 max-h-[60%] w-[min(22rem,calc(100%-2rem))] rounded-xl border border-line bg-popover shadow-popover',
+                  'group/progress pop-in absolute z-20 max-h-[60%] w-[min(22rem,calc(100%-2rem))] rounded-xl border border-line-card bg-popover shadow-popover',
                   over ? 'right-4' : 'right-5',
                 ),
           )}
         >
-          <div className={cn('flex items-center gap-1', docked ? 'min-h-8 gap-2 px-2' : 'pr-1.5 pl-3')}>
+          <div className={cn('flex items-center', docked ? 'min-h-8 gap-2 px-2' : 'min-h-6 gap-2 pr-1.5 pl-3')}>
             {docked && <List size={15} strokeWidth={1.6} className="shrink-0 text-fg-muted" />}
-            <span className={cn('text-list text-fg', docked ? 'font-semibold' : 'font-medium')}>
+            <span className={docked ? 'text-list font-semibold text-fg' : 'shrink-0 text-meta text-fg-faint'}>
               {tr('session.progress.title')}
             </span>
+            {!docked && (
+              <span
+                data-progress-summary
+                className={cn('min-w-0 truncate text-meta tabular-nums', finished ? 'text-success' : 'text-fg-muted')}
+              >
+                {summary(plan, agents, finished)}
+              </span>
+            )}
             {docked && plan && (
               <span className="inline-grid h-[18px] min-w-[18px] place-items-center rounded-full bg-ov-chip px-[5px] text-label font-medium text-fg-muted tabular-nums">
                 {plan.done}/{plan.steps.length}
@@ -576,34 +611,38 @@ export function ProgressCard({
               <span className="ml-1 truncate text-meta text-fg-muted">{tr('session.progress.background')}</span>
             )}
             <span className="flex-1" />
-            {dock}
-            {configure}
-            {onOpenTrace && (
-              <IconButton
-                icon={Bot}
-                label={tr('session.live.AgentTracePanel.agentActivity')}
-                size={24}
-                iconSize={14}
-                onClick={onOpenTrace}
-              />
-            )}
-            {chevron}
-            {dismiss}
+            <span
+              className={cn(
+                'flex shrink-0 items-center gap-1',
+                !docked &&
+                  'opacity-0 transition-opacity duration-(--dur-fast) group-focus-within/progress:opacity-100 group-hover/progress:opacity-100',
+              )}
+            >
+              {dock}
+              {configure}
+              {onOpenTrace && (
+                <IconButton
+                  icon={Bot}
+                  label={tr('session.live.AgentTracePanel.agentActivity')}
+                  size={24}
+                  iconSize={14}
+                  onClick={onOpenTrace}
+                />
+              )}
+              {chevron}
+              {dismiss}
+            </span>
           </div>
-          <div
-            className={cn(
-              'pb-1 text-meta tabular-nums',
-              docked ? 'px-2' : 'px-3',
-              finished ? 'text-success' : 'text-fg-muted',
-            )}
-          >
-            {summary(plan, agents, finished)}
-          </div>
+          {docked && (
+            <div className={cn('px-2 pb-1 text-meta tabular-nums', finished ? 'text-success' : 'text-fg-muted')}>
+              {summary(plan, agents, finished)}
+            </div>
+          )}
           {current && (
             <div
               className={cn(
-                'mx-1.5 flex items-start gap-2 rounded-md px-1.5 py-[3px] text-list text-fg',
-                docked ? 'font-semibold' : 'bg-accent-soft font-medium',
+                'mx-1.5 flex items-start gap-2 rounded-md px-1.5 py-[3px] text-list font-semibold text-fg',
+                !docked && 'mt-0.5',
               )}
             >
               <StepMark status="in_progress" live={progress.working} />
@@ -614,8 +653,16 @@ export function ProgressCard({
           )}
           {open && (
             <div className="flex min-h-0 flex-col overflow-y-auto">
-              {plan && <Steps key={plan.id} plan={plan} working={progress.working} quiet={docked} />}
-              {agents.length > 0 && <Agents agents={agents} divided={!!plan} onStop={onStopAgents} />}
+              {plan && <Steps key={plan.id} plan={plan} working={progress.working} />}
+              {agents.length > 0 && (
+                <Agents
+                  agents={agents}
+                  divided={!!plan}
+                  onStop={onStopAgents}
+                  brief={briefAgents}
+                  onView={onOpenTrace}
+                />
+              )}
             </div>
           )}
           {onConfigure && open && (

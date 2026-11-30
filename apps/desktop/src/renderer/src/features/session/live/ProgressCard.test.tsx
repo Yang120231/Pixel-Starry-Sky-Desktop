@@ -11,17 +11,18 @@ import type { TodoStep } from '@pixelsky/protocol'
 import { I18nProvider } from '@/i18n/I18nProvider'
 import { tr } from '../../../i18n/core'
 import { ProgressCard, type Progress } from './ProgressCard'
-import type { Plan } from './progressData'
+import type { Plan, ProgressAgent } from './progressData'
 
 const step = (text: string, status: TodoStep['status']): TodoStep => ({ text, status })
 const render = (
   plan: Plan,
   extra: { docked?: boolean; onDock?: () => void; onConfigure?: () => void; overrideCount?: number } = {},
+  more: { plan?: Plan | null; agents?: ProgressAgent[]; background?: boolean } = {},
 ): string => {
   const progress: Progress = {
-    plan,
-    agents: [],
-    background: false,
+    plan: more.plan === undefined ? plan : more.plan,
+    agents: more.agents ?? [],
+    background: more.background ?? false,
     working: true,
     visible: true,
     dismiss: () => {},
@@ -49,20 +50,56 @@ describe('ProgressCard', () => {
     ],
   }
 
-  it('做完两步起收成一行，当前和后面的步骤都在', () => {
+  it('步骤少时做完的留在原位：虚线圈、转圈、打勾三种状态都画出来', () => {
     const html = render(plan)
-    expect(html).toContain(tr('session.progress.doneFolded', { n: 2 }))
-    expect(html).not.toContain('第一步')
-    expect(html).toContain('第三步')
-    expect(html).toContain('第四步')
+    expect(html).not.toContain(tr('session.progress.doneFolded', { n: 2 }))
+    for (const text of ['第一步', '第二步', '第三步', '第四步']) expect(html).toContain(text)
+    expect(html.match(/data-status="completed"/g)).toHaveLength(2)
+    expect(html.match(/data-status="in_progress"/g)).toHaveLength(1)
+    expect(html.match(/data-status="pending"/g)).toHaveLength(1)
+    // 正在干活时当前步骤的圈才转
+    expect(html).toContain('animate-spin')
     expect(html).toContain('data-progress-float')
     expect(html).not.toContain('data-progress-strip')
+  })
+
+  it('超过 8 步、做完两步起收成一行，当前和后面的步骤都在', () => {
+    const steps = Array.from({ length: 9 }, (_, i) =>
+      step(`步骤${i + 1}号`, i < 2 ? 'completed' : i === 2 ? 'in_progress' : 'pending'),
+    )
+    const html = render({ id: 'p', done: 2, steps })
+    expect(html).toContain(tr('session.progress.doneFolded', { n: 2 }))
+    expect(html).not.toContain('步骤1号')
+    expect(html).toContain('步骤3号')
+    expect(html).toContain('步骤9号')
   })
 
   it('全做完时列全，不收', () => {
     const html = render({ id: 'p', done: 2, steps: [step('第一步', 'completed'), step('第二步', 'completed')] })
     expect(html).toContain('第一步')
     expect(html).not.toContain(tr('session.progress.doneFolded', { n: 2 }))
+  })
+
+  // docs/ui/progress-card.md §13：对话里已经有每个子智能体的小框
+  it('子智能体分区：有计划时只留一行；没有计划、后台续跑、停靠在概况里、有后台子智能体照旧逐个列', () => {
+    const agents = [
+      { id: 'a1', label: '补测试的那个', state: 'running', background: false },
+    ] as unknown as ProgressAgent[]
+    const brief = render(plan, {}, { agents })
+    expect(brief).toContain('data-progress-agents="brief"')
+    expect(brief).toMatch(/<ul hidden=""[^>]*>/)
+    expect(brief).not.toContain('补测试的那个')
+    const backgroundAgent = [{ ...agents[0], background: true }] as unknown as ProgressAgent[]
+    for (const html of [
+      render(plan, {}, { agents, plan: null }),
+      render(plan, {}, { agents, background: true }),
+      render(plan, { docked: true }, { agents }),
+      render(plan, {}, { agents: backgroundAgent }),
+    ]) {
+      expect(html).toContain('data-progress-agents=""')
+      expect(html).not.toMatch(/<ul hidden=""/)
+      expect(html).toContain('补测试的那个')
+    }
   })
 
   it('上一轮没做完的排在最后、带标记，不算进度', () => {

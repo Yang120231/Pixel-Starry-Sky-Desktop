@@ -70,7 +70,8 @@ export function anchorOf(scroller: HTMLElement): TranscriptPlace['anchor'] {
 export function scrollToPlace(scroller: HTMLElement, place: TranscriptPlace): void {
   const row = place.anchor
     ? Array.from(scroller.querySelectorAll<HTMLElement>('[data-search-item]')).find(
-        e => e.dataset.searchItem === place.anchor?.itemId,
+        // 不显示的行（空的外层 display: none）位置量出来是 0，按它滚会跳到别处
+        e => e.dataset.searchItem === place.anchor?.itemId && e.getClientRects().length > 0,
       )
     : undefined
   if (row && place.anchor)
