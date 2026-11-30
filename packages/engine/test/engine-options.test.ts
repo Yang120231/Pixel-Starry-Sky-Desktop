@@ -198,6 +198,7 @@ describe('本机引擎详情设置', () => {
       peerMessages: false,
       peekSessions: 'off',
       peerSend: false,
+      browserTools: 'off',
     })
     const s = host.createSession({ projectId: project(host).id })
     await host.send(s.id, '你好')
@@ -258,6 +259,13 @@ describe('本机引擎详情设置', () => {
     await expect(host.setEngineConfig('claude', { peerSend: 'yes' as unknown as boolean })).rejects.toThrow(
       '也允许派活',
     )
+    // 让 AI 使用内置浏览器（docs/ui/browser-mcp.md）：默认关，只认 off / read / act，每个引擎各存各的
+    await host.setEngineConfig('claude', { browserTools: 'act' })
+    expect(host.engineConfig().claude.browserTools).toBe('act')
+    expect(host.engineConfig().codex.browserTools).toBe('off')
+    await host.setEngineConfig('claude', { browserTools: 'off' })
+    expect(host.engineConfig().claude.browserTools).toBe('off')
+    await expect(host.setEngineConfig('claude', { browserTools: 'all' as 'act' })).rejects.toThrow('内置浏览器')
   })
 
   it('改了引擎级选项，已开始的会话在下一条消息前重启进程并接上原对话', async () => {

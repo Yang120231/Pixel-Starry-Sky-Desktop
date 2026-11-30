@@ -42,6 +42,8 @@ export interface BrowserPage {
   favicon?: string
   /** 网页缩放（1 = 100%，按网站记住；docs/ui/browser-v2.md §3.2）；只在广播里带，100% 时没有 */
   zoom?: number
+  /** AI 刚用过这一页（docs/ui/browser-mcp.md）：只在广播里带，6 秒没再用就没有 */
+  ai?: true
 }
 
 /** 控制台抽屉的一条（docs/ui/browser-v2.md §3.2）：只在主进程内存里，抽屉打开时才取 */

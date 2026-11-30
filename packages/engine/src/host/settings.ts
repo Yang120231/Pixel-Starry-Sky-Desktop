@@ -12,7 +12,9 @@ import {
   PROVIDER_ENV,
   EFFORTS,
   INPUT_PREDICTIONS,
+  BROWSER_TOOLS_LEVELS,
   PEEK_SCOPES,
+  type BrowserToolsLevel,
   PERMISSION_MODES,
   quietWarningKey,
   type CloudModelReference,
@@ -247,6 +249,7 @@ export class HostSettings {
     peerMessages: boolean
     peekSessions: PeekScope
     peerSend: boolean
+    browserTools: BrowserToolsLevel
     subagentModel: string | null
     subagentEffort: Effort | null
     subagentFollowAdvisor: boolean
@@ -266,6 +269,7 @@ export class HostSettings {
       peerMessages: o.peerMessages === true,
       peekSessions: o.peekSessions === 'project' || o.peekSessions === 'all' ? o.peekSessions : 'off',
       peerSend: o.peerSend === true,
+      browserTools: o.browserTools === 'read' || o.browserTools === 'act' ? o.browserTools : 'off',
       subagentModel: typeof o.subagentModel === 'string' && o.subagentModel ? o.subagentModel : null,
       subagentEffort: EFFORTS.includes(o.subagentEffort as Effort) ? (o.subagentEffort as Effort) : null,
       subagentFollowAdvisor: engine === 'codex' && o.subagentFollowAdvisor === true,
@@ -434,6 +438,11 @@ export class HostSettings {
       if (typeof patch.peerSend !== 'boolean') throw new Error('「也允许派活给别的会话」的值不对')
       if (patch.peerSend) options.peerSend = true
       else delete options.peerSend
+    }
+    if (patch.browserTools !== undefined) {
+      if (!BROWSER_TOOLS_LEVELS.includes(patch.browserTools)) throw new Error('「让 AI 使用内置浏览器」的值不对')
+      if (patch.browserTools === 'off') delete options.browserTools
+      else options.browserTools = patch.browserTools
     }
     if (patch.rememberChoices !== undefined) {
       if (typeof patch.rememberChoices !== 'boolean') throw new Error('「记住会话里的选择」的值不对')

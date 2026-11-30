@@ -100,6 +100,8 @@ export interface EngineOptions {
   /** 让 AI 只读地查看本机其他会话的范围；只存 project / all */
   peekSessions?: 'project' | 'all'
   peerSend?: boolean
+  /** 让 AI 用内置浏览器（docs/ui/browser-mcp.md）；只存 read / act */
+  browserTools?: 'read' | 'act'
   /** Codex 子智能体的模型和推理强度（docs/ui/codex-subagent-model.md）；只存指定了的 */
   subagentModel?: string
   subagentEffort?: Effort

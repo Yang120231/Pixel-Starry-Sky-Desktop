@@ -3,6 +3,7 @@ import type { HostEvent } from '@pixelsky/protocol'
 import type { ProjectTools } from '../core/project-tools/tools'
 import type { ExtensionPacks } from '../extension-packs/service'
 import type { Machines } from '../machines/service'
+import type { BrowserAi } from '../workspace/browser-ai'
 import type { ProviderStore } from '../core/providers/store'
 import type { ChannelToolsServer } from '../channels/channel-mcp'
 import type { Channels } from '../core/channels/service'
@@ -33,6 +34,8 @@ export interface AppContext {
   extPacks: ExtensionPacks | null
   /** 把事项交给频道成员（channels/ipc.ts 的 initChannels）：定时任务交给频道成员时用（docs/ui/board-schedule.md） */
   dispatchIssue: ((channelId: string, issue: unknown) => Promise<{ taskId: string }>) | null
+  /** 让 AI 用内置浏览器（workspace/browser.ts 的 initProjectBrowser；docs/ui/browser-mcp.md） */
+  browserAi: BrowserAi | null
   /** 频道工具 MCP 和成员的扩展设置（channels/ipc.ts 的 initChannels；docs/ui/channels-collab-v2.md §1、§5） */
   channelTools: ChannelToolsServer | null
   /** 协作频道服务（channels/ipc.ts 的 initChannels）：消息通道发进频道、跟进卡片时用；比 initIm 晚就绪 */
@@ -73,6 +76,7 @@ export function createAppContext(): AppContext {
     providers: null,
     extPacks: null,
     dispatchIssue: null,
+    browserAi: null,
     channelTools: null,
     channels: null,
     imChatMode: null,

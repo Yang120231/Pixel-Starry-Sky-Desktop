@@ -62,6 +62,7 @@ import {
   type ZoomMove,
 } from './browser-tools'
 import { pushRecent } from './browser-recent'
+import { clickElement, isLocalPage, readPage, settle, typeInto } from './browser-ai'
 import { applyEmulation, emulatingDevice, staleEmulation } from './browser-emulation'
 import { createTreeWatcher } from './tree-watch'
 import { sendTo } from '../app/rendererHealth'
@@ -297,6 +298,7 @@ export async function initProjectBrowser(ctx: AppContext, dir: string, host: Too
         ...(found ? { issues: found } : {}),
         ...(icon ? { favicon: icon } : {}),
         ...(zoom !== 1 ? { zoom } : {}),
+        ...(aiTimers.has(page.id) ? { ai: true as const } : {}),
         url: page.remoteUrl ?? page.url,
         annotations: gone?.size
           ? page.annotations.map(a => (gone.has(a.id) ? { ...a, missing: true as const } : a))
@@ -1041,7 +1043,135 @@ export async function initProjectBrowser(ctx: AppContext, dir: string, host: Too
     broadcast(scope)
     return state(scope)
   })
+  // ---- 让 AI 用内置浏览器（docs/ui/browser-mcp.md）：engine/browser-mcp.ts 通过 ctx.browserAi 调 ----
+  /** AI 在每个工作区用的那个网页标签（只在内存里；标签被用户关了就再开一个） */
+  const aiPages = new Map<string, string>()
+  /** 网页视图没显示时 AI 看到的页面大小 */
+  const AI_VIEW = { width: 1280, height: 800 }
+  /** AI 刚用过的网页标签：界面上标出来（BrowserPage.ai），6 秒没再用就去掉 */
+  const aiTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  const markAi = (scope: string, id: string): void => {
+    const fresh = !aiTimers.has(id)
+    clearTimeout(aiTimers.get(id))
+    aiTimers.set(
+      id,
+      setTimeout(() => {
+        aiTimers.delete(id)
+        broadcast(scope)
+      }, 6000),
+    )
+    if (fresh) broadcast(scope)
+  }
+  const aiScope = (sessionId: string): string => {
+    const scope = scopeOf({ sessionId })
+    if ((scopeMachines.get(scope) ?? 'local') !== 'local') throw new Error('远程机器上的项目不能用内置浏览器工具。')
+    return scope
+  }
+  /** AI 的那一页：必须已经打开、还在本机地址上（用户在这个标签里点去了别的网站就不给读、不给操作） */
+  const aiView = (sessionId: string): View => {
+    const scope = aiScope(sessionId),
+      id = aiPages.get(scope)
+    const v =
+      id === undefined
+        ? undefined
+        : [...views.values()].find(v => v.scope === scope && v.id === id && !v.view.webContents.isDestroyed())
+    if (!v || !state(scope).pages.some(p => p.id === id))
+      throw new Error('还没有打开页面：先用 browser_open 打开一个本机地址。')
+    if (!isLocalPage(v.view.webContents.getURL(), scopeRoots.get(scope) ?? null))
+      throw new Error('这个网页标签现在不在本机地址上，不能读也不能操作。用 browser_open 重新打开一个本机地址。')
+    markAi(scope, v.id)
+    return v
+  }
+  /** 点完、输完后页面在哪；跳去了别的网站时不带那边的标题（网页自己写的字，不交给模型） */
+  const where = (v: View): { url: string; title: string } => {
+    const url = v.view.webContents.getURL()
+    return { url, title: isLocalPage(url, scopeRoots.get(v.scope) ?? null) ? v.view.webContents.getTitle() : '' }
+  }
+  /** AI 的截图、点击、输入一个一个来：模型会同时调几个工具，前一个做完把视图藏回去时后一个还在用 */
+  let aiQueue: Promise<unknown> = Promise.resolve()
+  /**
+   * 截图、点击、输入要网页视图在出画面：没显示（右栏没开、切到了别的标签）时截到的是空的，鼠标事件也送不进去。
+   * 整个放到窗口外面也不行（实测），所以临时贴在窗口左边、只露 1 像素宽，做完按原样放回去。
+   */
+  const live = <T>(v: View, run: (v: View) => Promise<T>): Promise<T> => {
+    const next = aiQueue.then(() => liveNow(v, run))
+    aiQueue = next.catch(() => {})
+    return next
+  }
+  const liveNow = async <T>(v: View, run: (v: View) => Promise<T>): Promise<T> => {
+    if (v.view.webContents.isDestroyed()) throw new Error('还没有打开页面：先用 browser_open 打开一个本机地址。')
+    const b = bounds.get(v.owner.id)
+    if (b && b.scope === v.scope && state(v.scope).activeId === v.id && b.rect.width > 0 && b.rect.height > 0)
+      return run(v)
+    try {
+      v.view.setBounds({ x: 1 - AI_VIEW.width, y: 0, ...AI_VIEW })
+      v.view.setVisible(true)
+      await new Promise(r => setTimeout(r, 300))
+      return await run(v)
+    } finally {
+      if (!v.view.webContents.isDestroyed()) place(v)
+    }
+  }
+  ctx.browserAi = {
+    async open(sessionId, rawUrl) {
+      const scope = aiScope(sessionId),
+        root = scopeRoots.get(scope) ?? null
+      const original = pageUrl(rawUrl, root)
+      if (!isLocalPage(original, root))
+        throw new Error(
+          '只能打开本机地址（localhost、127.0.0.1，或项目目录里的文件）。别的网站请用户自己在内置浏览器里打开。',
+        )
+      // 用正在显示这个工作区浏览器的窗口；右栏没开时随便挂在一个应用窗口上（网页视图不显示，照样加载）
+      const win =
+        BrowserWindow.getAllWindows().find(w => !w.isDestroyed() && bounds.get(w.id)?.scope === scope) ??
+        BrowserWindow.getAllWindows().find(w => !w.isDestroyed() && bounds.has(w.id)) ??
+        BrowserWindow.getAllWindows().find(w => !w.isDestroyed())
+      if (!win) throw new Error('应用窗口还没准备好。')
+      const prior = aiPages.get(scope)
+      // 没记着（应用重启过、标签被关了）：已经有一个标签开着这个地址就用它，不越开越多
+      const pages = state(scope).pages
+      const reuse = (pages.find(p => p.id === prior) ?? pages.find(p => p.url === original))?.id ?? null
+      const before = state(scope).activeId
+      const { page, url } = await openUrl(win, scope, reuse, original)
+      aiPages.set(scope, page.id)
+      // AI 回来刷新自己的标签时，用户正在看这个工作区的另一个标签：不把用户切走
+      const stay = reuse !== null && before !== null && before !== page.id && pages.some(p => p.id === before)
+      if (stay)
+        await store.transaction(data => {
+          data.scopes[scope]!.activeId = before
+        })
+      // 只收起这个工作区的网页视图：窗口这时可能正显示着别的工作区的网页，不能一起藏掉
+      else for (const o of views.values()) if (o.owner === win && o.scope === scope) o.view.setVisible(false)
+      const existed = views.has(win.id + ':' + scope + ':' + page.id)
+      const v = getView(win, scope, page)
+      const wc = v.view.webContents
+      // 同一个地址再打开一次就是刷新（AI 改完代码回来看）
+      if (existed) void (wc.getURL() === url ? Promise.resolve(wc.reload()) : wc.loadURL(url)).catch(() => {})
+      place(v)
+      markAi(scope, page.id)
+      broadcast(scope)
+      await settle(wc)
+      return { ...where(v), error: find(scope, page.id).error }
+    },
+    read: async sessionId => readPage(aiView(sessionId).view.webContents),
+    issues: sessionId => entries.get(aiView(sessionId).id) ?? [],
+    capture: (sessionId, full) =>
+      live(aiView(sessionId), v => capturePage(v.view.webContents, full, emulatingDevice(v.view.webContents))),
+    click: (sessionId, ref) =>
+      live(aiView(sessionId), async v => {
+        await clickElement(v.view.webContents, ref)
+        await settle(v.view.webContents)
+        return where(v)
+      }),
+    type: (sessionId, ref, text, submit) =>
+      live(aiView(sessionId), async v => {
+        await typeInto(v.view.webContents, ref, text, submit)
+        await settle(v.view.webContents)
+        return where(v)
+      }),
+  }
   ctx.lifecycle.onShutdown(() => {
+    for (const timer of aiTimers.values()) clearTimeout(timer)
     for (const off of fileWatches.values()) off()
     fileWatches.clear()
     for (const v of views.values()) if (!v.view.webContents.isDestroyed()) v.view.webContents.close()

@@ -98,6 +98,15 @@ export function BrowserPageTabs({
               }}
             >
               <PageIcon page={p} />
+              {p.ai && (
+                <span
+                  data-browser-page-ai
+                  role="img"
+                  aria-label={tr('projectTools.aiUsingPage')}
+                  title={tr('projectTools.aiUsingPage')}
+                  className="fade-in size-1.5 shrink-0 animate-pulse rounded-full bg-accent"
+                />
+              )}
               <button
                 type="button"
                 role="tab"

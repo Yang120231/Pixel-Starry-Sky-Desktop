@@ -152,6 +152,8 @@ export function engineConfigPatch(patch: unknown): EngineConfigPatch {
   if (p.peekSessions === 'off' || p.peekSessions === 'project' || p.peekSessions === 'all')
     out.peekSessions = p.peekSessions
   if (typeof p.peerSend === 'boolean') out.peerSend = p.peerSend
+  if (p.browserTools === 'off' || p.browserTools === 'read' || p.browserTools === 'act')
+    out.browserTools = p.browserTools
   if (p.autoCompactPct === null || typeof p.autoCompactPct === 'number') out.autoCompactPct = p.autoCompactPct
   if (typeof p.hidden === 'boolean') out.hidden = p.hidden
   if (typeof p.rememberChoices === 'boolean') out.rememberChoices = p.rememberChoices

@@ -114,6 +114,12 @@ export function acpMcpServers(list: NonNullable<ExtensionLaunch['acpMcp']>): Msg
 }
 
 /** 一轮不设上限（agy 自己的 --print-timeout 也默认不限）；24 小时只是兜底 */
+/** 应用自己的 MCP 工具里要照常问的（别的只读，免审批）；agy 的工具名是 mcp_<服务>_<工具> */
+const OWN_ASK = new Set([
+  'mcp_pixelsky_threads_send_thread',
+  'mcp_pixelsky_browser_browser_click',
+  'mcp_pixelsky_browser_browser_type',
+])
 const TURN_TIMEOUT = 24 * 60 * 60_000
 /** 接上原来的会话最多等多久：重启后接一段很长的对话、内存紧张时会慢，30 秒不够（2026-11-27 日志里超时后被换成了新会话） */
 const RESUME_TIMEOUT = 120_000
@@ -378,8 +384,8 @@ export class AntigravitySession implements EngineSession {
     const owner = (this.ctx.extensions?.acpMcp ?? [])
       .filter(s => name.startsWith(`mcp_${s.name}_`))
       .sort((a, b) => b.name.length - a.name.length)[0]
-    // 应用自己的派活工具（pixelsky_threads 的 send_thread，D385）照常问
-    if (owner?.own && name !== 'mcp_pixelsky_threads_send_thread') {
+    // 应用自己的派活工具（pixelsky_threads 的 send_thread，D385）、在内置浏览器里点击和输入（docs/ui/browser-mcp.md）照常问
+    if (owner?.own && !OWN_ASK.has(name)) {
       const allow = (Array.isArray(params.options) ? params.options : []).map(obj).find(o => o.kind === 'allow_once')
       if (allow) return Promise.resolve({ outcome: { outcome: 'selected', optionId: str(allow.optionId) } })
     }

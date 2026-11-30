@@ -62,6 +62,7 @@ export type {
   EngineLogin,
   EngineUpdateResult,
   PeekScope,
+  BrowserToolsLevel,
   InputPrediction,
   SessionDefaults,
 } from './engine'

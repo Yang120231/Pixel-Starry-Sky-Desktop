@@ -255,6 +255,7 @@ export const projectToolsMessages = {
     en: 'Delete all files in this directory',
   },
   'projectTools.closePage': { zh: '关闭网页标签', en: 'Close web tab' },
+  'projectTools.aiUsingPage': { zh: 'AI 正在用这个页面', en: 'The AI is using this page' },
   'projectTools.newPage': { zh: '新建网页标签', en: 'New web tab' },
   'projectTools.error.invalid': { zh: '参数不正确', en: 'Invalid parameter' },
   'projectTools.error.empty': { zh: '内容不能为空', en: 'Content cannot be empty' },

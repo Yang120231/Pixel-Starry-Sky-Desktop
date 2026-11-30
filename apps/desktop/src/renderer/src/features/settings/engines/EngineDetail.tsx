@@ -15,6 +15,7 @@ import {
   type EngineConfigPatch,
   type EngineLocalConfig,
   type InputPrediction,
+  type BrowserToolsLevel,
   type PeekScope,
   type ResetCreditAuto,
   type PermissionMode,
@@ -53,6 +54,13 @@ const PEEK_OPTIONS = [
   { value: 'off', key: 'settings.engines.EngineDetail.peekOff' },
   { value: 'project', key: 'settings.engines.EngineDetail.peekProject' },
   { value: 'all', key: 'settings.engines.EngineDetail.peekAll' },
+] as const
+
+/** 「让 AI 使用内置浏览器」的选项（docs/ui/browser-mcp.md） */
+const BROWSER_OPTIONS = [
+  { value: 'off', key: 'settings.engines.EngineDetail.peekOff' },
+  { value: 'read', key: 'settings.engines.EngineDetail.browserRead' },
+  { value: 'act', key: 'settings.engines.EngineDetail.browserAct' },
 ] as const
 
 export function EngineDetail({
@@ -109,6 +117,23 @@ export function EngineDetail({
             disabled={config.peekSessions === 'off'}
             label={tr('settings.engines.EngineDetail.peerSend')}
             onChange={on => run({ peerSend: on })}
+          />
+        }
+      />
+      <Row
+        title={tr('settings.engines.EngineDetail.browserTools')}
+        description={tr('settings.engines.EngineDetail.browserToolsHint')}
+        control={
+          <Select
+            label={tr('settings.engines.EngineDetail.browserTools')}
+            value={config.browserTools}
+            onChange={v => run({ browserTools: v as BrowserToolsLevel })}
+            options={BROWSER_OPTIONS.map(o => ({
+              value: o.value,
+              get label() {
+                return tr(o.key)
+              },
+            }))}
           />
         }
       />

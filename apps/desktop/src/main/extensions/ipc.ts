@@ -14,6 +14,7 @@ import { resolveWorkspace } from '../workspace/resolve'
 import { HISTORY_SERVER_NAME, type HistoryServer } from '../engine/history-mcp'
 import { THREADS_READ_TOOLS, THREADS_SERVER_NAME, type ThreadsServer } from '../engine/threads-mcp'
 import { TURN_SERVER_NAME, type TurnServer } from '../engine/turn-mcp'
+import { BROWSER_READ_TOOLS, BROWSER_SERVER_NAME, type BrowserMcpServer } from '../engine/browser-mcp'
 import type { LocalMcpEntry } from '../engine/local-mcp'
 import { CHANNEL_SERVER_NAME } from '../channels/channel-mcp'
 
@@ -31,6 +32,7 @@ export class Extensions {
     /** oh-my-pi 有子智能体类型让主模型按任务选强度：要启动时开，变了换进程（docs/omp-engine.md §18） */
     private readonly ompPicksEffort: () => boolean = () => false,
     private readonly turn: TurnServer | null = null,
+    private readonly browser: BrowserMcpServer | null = null,
   ) {}
 
   private env(engine: EngineId = 'claude'): Record<string, string> | undefined {
@@ -64,6 +66,8 @@ export class Extensions {
           [CHANNEL_SERVER_NAME, channel?.entry],
           // 「下一步」框（docs/ui/next-step.md）；频道派的活有自己的交付流程，不挂
           [TURN_SERVER_NAME, channel ? null : await this.turn?.entry(record)],
+          // 让 AI 用内置浏览器（docs/ui/browser-mcp.md）：引擎设置里开了才挂；频道派的活不挂
+          [BROWSER_SERVER_NAME, channel ? null : await this.browser?.entry(record)],
         ]
     const servers = Object.fromEntries(
       own.flatMap(([name, entry]) =>
@@ -86,9 +90,13 @@ export class Extensions {
     )
     // 扩展的连接器变了（同意、改值、停用、更新）要换进程；key 只有哈希
     const base = packMcp.key && !only ? { ...launched, key: launched.key + '|packmcp:' + packMcp.key } : launched
-    // 这些工具只读（频道工具只在频道里留记录），不用每次都等用户批准；派活（send_thread）除外，照常问
+    // 这些工具只读（频道工具只在频道里留记录），不用每次都等用户批准；派活（send_thread）、在内置浏览器里点击和输入除外，照常问
+    const readOnly: Record<string, string[]> = {
+      [THREADS_SERVER_NAME]: THREADS_READ_TOOLS,
+      [BROWSER_SERVER_NAME]: BROWSER_READ_TOOLS,
+    }
     const allow = Object.keys(servers).flatMap(name =>
-      name === THREADS_SERVER_NAME ? THREADS_READ_TOOLS.map(t => `mcp__${name}__${t}`) : [`mcp__${name}`],
+      readOnly[name] ? readOnly[name].map(t => `mcp__${name}__${t}`) : [`mcp__${name}`],
     )
     const allowed = allow.length ? { ...base, allowTools: allow } : base
     // 队友派来的活（docs/multica-learn.md §11.4）：引擎也不读用户级 MCP，只用项目里的

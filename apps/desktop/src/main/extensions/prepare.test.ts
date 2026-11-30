@@ -91,4 +91,22 @@ describe('扩展准备', () => {
       'pixelsky_channel',
     ])
   })
+
+  it('内置浏览器的工具：只读的四个免批准，点击和输入不在名单里；频道派的活不挂', async () => {
+    const browser = { entry: async () => entry('browser') }
+    const service = {
+      launch: (...args: unknown[]) => ({ key: 'base', pluginDirs: [], pathDirs: [], servers: args[3] }),
+    }
+    const plain = new Extensions({} as never, null, null, undefined, null, browser as never)
+    ;(plain as unknown as { service: unknown }).service = service
+    const launch = await plain.prepare(record)
+    expect((launch as unknown as { servers: object }).servers).toHaveProperty('pixelsky_browser')
+    expect(launch.allowTools).toEqual(
+      ['browser_open', 'browser_screenshot', 'browser_read', 'browser_console'].map(t => 'mcp__pixelsky_browser__' + t),
+    )
+    const channel = { channelTools: { forSession: async () => ({ entry: entry('ch'), isolated: false }) } }
+    const member = new Extensions(channel as never, null, null, undefined, null, browser as never)
+    ;(member as unknown as { service: unknown }).service = service
+    expect((await member.prepare(record)).allowTools).toEqual(['mcp__pixelsky_channel'])
+  })
 })

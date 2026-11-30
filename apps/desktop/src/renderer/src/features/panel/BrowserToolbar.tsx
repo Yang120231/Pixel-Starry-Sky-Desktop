@@ -238,6 +238,16 @@ export function BrowserToolbar(props: BrowserToolbarProps) {
         disabled={busy || !page}
         onClick={() => props.onAction(page?.loading ? 'stop' : 'reload')}
       />
+      {/* 只有一个网页标签时没有标签条：AI 正在用的提示放这里（docs/ui/browser-mcp.md §5） */}
+      {page?.ai && !props.tabs && (
+        <span
+          data-browser-page-ai
+          role="img"
+          aria-label={tr('projectTools.aiUsingPage')}
+          title={tr('projectTools.aiUsingPage')}
+          className="fade-in size-1.5 shrink-0 animate-pulse rounded-full bg-accent"
+        />
+      )}
       <AddressBar {...props} focused={focused} onFocusChange={setFocused} />
       {/* 地址栏聚焦时盖住右边的按钮（变成整排宽） */}
       {!focused && (

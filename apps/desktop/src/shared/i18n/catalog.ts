@@ -3937,6 +3937,20 @@ export const catalog = {
     zh: '多会话 跨会话 消息 sendmessage crosssessioninbound 收件 协作',
     en: 'multiple sessions cross-session messages sendmessage crosssessioninbound inbound collaboration',
   },
+  'settings.engines.EngineDetail.browserTools': {
+    zh: '让 AI 使用内置浏览器',
+    en: 'Let the AI use the built-in browser',
+  },
+  'settings.engines.EngineDetail.browserToolsHint': {
+    zh: '「只看」：AI 能在内置浏览器里打开本机地址、截图、读页面文字和控制台报错，不用你批准。「看和操作」：还能点击和输入，照会话的权限模式问你。只能用于 localhost、127.0.0.1 和项目目录里的文件，别的网站碰不到；SSH 机器上的会话不能用。改了从下一条消息起生效。',
+    en: '"View only": the AI can open local addresses in the built-in browser, take screenshots, and read page text and console errors without asking. "View and operate": it can also click and type, asking you according to the session\'s permission mode. Limited to localhost, 127.0.0.1 and files in the project folder; other sites are out of reach, and SSH sessions cannot use it. Takes effect from the next message.',
+  },
+  'settings.engines.EngineDetail.browserToolsKeywords': {
+    zh: '浏览器 内置浏览器 预览 截图 网页 点击 输入 MCP browser_open pixelsky_browser 验证',
+    en: 'browser built-in browser preview screenshot web page click type MCP browser_open pixelsky_browser verify',
+  },
+  'settings.engines.EngineDetail.browserRead': { zh: '只看', en: 'View only' },
+  'settings.engines.EngineDetail.browserAct': { zh: '看和操作', en: 'View and operate' },
   'settings.engines.EngineDetail.peekOff': {
     zh: '关闭',
     en: 'Off',

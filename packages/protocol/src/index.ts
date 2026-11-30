@@ -63,6 +63,7 @@ export type {
   EngineModel,
   EngineStatus,
   PeekScope,
+  BrowserToolsLevel,
   InputPrediction,
   EngineJob,
   EngineLogin,
@@ -283,7 +284,13 @@ export {
 export type { CostState, TimeWindow } from './usage'
 export { EMPTY_FLAGS, emptySnapshot, reduce, settle } from './reduce'
 export { CUT_EDGE, CUT_OVER, cutItem, withBodies } from './itemCut'
-export { CONTEXT_WINDOW_MAX, CONTEXT_WINDOW_MIN, INPUT_PREDICTIONS, PEEK_SCOPES } from './types/engine'
+export {
+  BROWSER_TOOLS_LEVELS,
+  CONTEXT_WINDOW_MAX,
+  CONTEXT_WINDOW_MIN,
+  INPUT_PREDICTIONS,
+  PEEK_SCOPES,
+} from './types/engine'
 export {
   AUTO_COMPACT_PCTS,
   EFFORTS,

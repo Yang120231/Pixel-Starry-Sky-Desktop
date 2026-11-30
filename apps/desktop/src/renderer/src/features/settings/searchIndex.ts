@@ -322,6 +322,16 @@ export const SETTINGS_INDEX: SearchEntry[] = [
   {
     section: 'engines',
     get title() {
+      return tr('settings.engines.EngineDetail.browserTools')
+    },
+    get keywords() {
+      return tr('settings.engines.EngineDetail.browserToolsKeywords')
+    },
+    engine: 'claude',
+  },
+  {
+    section: 'engines',
+    get title() {
       return tr('settings.engines.EngineDetail.autoPlan')
     },
     get keywords() {
