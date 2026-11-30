@@ -276,12 +276,23 @@ export function ChannelTimeline({
     >
       <div className="conversation-inset conversation-reading flex flex-col pt-6 pb-4">
         <header className="conversation-message mb-2 flex flex-col gap-2">
-          <span className="flex size-11 items-center justify-center rounded-xl bg-subtle text-fg-muted">
+          <span className="flex size-12 items-center justify-center rounded-xl bg-accent-soft text-accent-fg">
             {channel.scope === 'team' ? <Users size={20} strokeWidth={1.5} /> : <Hash size={20} strokeWidth={1.5} />}
           </span>
-          <h2 className="text-section font-semibold text-fg">{tr('channels.intro.title', { name: channel.name })}</h2>
+          <h2 className="mt-1 text-[calc(20px*var(--font-scale,1)*var(--density,1))] font-semibold text-fg">
+            {tr('channels.intro.title', { name: channel.name })}
+          </h2>
           {channel.topic && <p className="text-list text-fg-muted">{channel.topic}</p>}
-          {messages.length === 0 && <p className="text-list text-fg-faint">{tr('channels.intro.noMessages')}</p>}
+          {messages.length === 0 && (
+            <p className="text-list text-fg-muted">
+              {tr(
+                // 本机频道还没 AI 成员：指到顶栏的「添加 AI 成员」
+                channel.scope === 'local' && !channel.archivedAt && !channelMembers.some(m => m.kind === 'agent')
+                  ? 'channels.intro.noAgents'
+                  : 'channels.intro.noMessages',
+              )}
+            </p>
+          )}
         </header>
         {more && (
           <div className="conversation-message mb-2 flex justify-center">

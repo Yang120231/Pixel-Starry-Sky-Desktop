@@ -35,6 +35,10 @@ export const channelMessages = {
     zh: '还没有消息，@一个 AI 成员开始协作',
     en: 'No messages yet. @mention an AI member to get started.',
   },
+  'channels.intro.noAgents': {
+    zh: '还没有消息。先在右上角添加一个 AI 成员，再在消息里 @ 它派活',
+    en: 'No messages yet. Add an AI member (top right), then @mention it to hand off work.',
+  },
   'channels.today': { zh: '今天', en: 'Today' },
   'channels.yesterday': { zh: '昨天', en: 'Yesterday' },
   'channels.newMessages': { zh: '新消息', en: 'New messages' },

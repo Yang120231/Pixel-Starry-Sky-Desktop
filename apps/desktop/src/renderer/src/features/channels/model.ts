@@ -505,3 +505,11 @@ export function engineResetFields(before: EngineBound | null, now: EngineBound):
     effort: !!before?.effort && before.effort !== now.effort,
   }
 }
+
+/** 可以加进这个频道的已有 AI 成员：我自己的全局 AI 成员（别人的、团队频道里登记的不算） */
+export function addableAgents(channel: Pick<Channel, 'memberIds'>, all: readonly ChannelMember[]): AgentMember[] {
+  return all.filter(
+    (m): m is AgentMember =>
+      m.kind === 'agent' && !channel.memberIds.includes(m.id) && m.mine !== false && !m.teamAgentId,
+  )
+}

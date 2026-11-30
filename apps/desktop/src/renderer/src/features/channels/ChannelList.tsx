@@ -130,10 +130,17 @@ function ChannelRow({
         className={cn(
           'flex h-8 w-full min-w-0 items-center gap-2 rounded-md px-2.5 text-left text-list transition-colors',
           onMenu && 'group-hover:pr-9 group-focus-within:pr-9',
-          selected ? 'bg-selected text-fg' : 'text-fg-secondary hover:bg-hover',
+          // 选中：墨绿浅底 + 左边一道竖条，比灰底醒目（docs/ui/channels.md §2）
+          selected
+            ? 'bg-accent-soft font-medium text-accent-fg before:absolute before:inset-y-1.5 before:-left-2 before:w-[3px] before:rounded-r-full before:bg-accent'
+            : 'text-fg-secondary hover:bg-hover',
         )}
       >
-        <Hash size={14} strokeWidth={1.5} className="shrink-0 text-fg-faint" />
+        <Hash
+          size={14}
+          strokeWidth={selected ? 2 : 1.5}
+          className={cn('shrink-0', selected ? 'text-accent-fg' : 'text-fg-faint')}
+        />
         <span className={cn('min-w-0 flex-1 truncate', channel.unread > 0 && 'font-medium text-fg')}>
           {channel.name}
         </span>
@@ -443,7 +450,7 @@ function NeedsEntry() {
       onClick={() => channelActions.openNeeds(!open)}
       className={cn(
         'mt-2 flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-list',
-        open ? 'bg-selected text-fg' : 'text-fg-secondary hover:bg-hover hover:text-fg',
+        open ? 'bg-accent-soft font-medium text-accent-fg' : 'text-fg-secondary hover:bg-hover hover:text-fg',
       )}
     >
       <Inbox size={15} strokeWidth={1.5} className="shrink-0" />
@@ -470,7 +477,7 @@ function DoingEntry() {
       onClick={() => channelActions.openNeeds(!open, 'doing')}
       className={cn(
         'mt-px flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-list',
-        open ? 'bg-selected text-fg' : 'text-fg-secondary hover:bg-hover hover:text-fg',
+        open ? 'bg-accent-soft font-medium text-accent-fg' : 'text-fg-secondary hover:bg-hover hover:text-fg',
       )}
     >
       <Zap size={15} strokeWidth={1.5} className="shrink-0" />
@@ -658,10 +665,10 @@ export function ChannelList({
   return (
     <nav
       aria-label={tr('channels.list')}
-      className="flex w-[260px] shrink-0 flex-col border-r border-line-subtle @max-[700px]:w-[220px]"
+      className="flex w-[260px] shrink-0 flex-col border-r border-line bg-surface @max-[700px]:w-[220px]"
     >
       <div className="shrink-0 px-3 pt-3 pb-2">
-        <label className="flex h-8 items-center gap-2 rounded-md border border-line bg-surface px-2.5 text-fg-muted focus-within:border-accent">
+        <label className="flex h-8 items-center gap-2 rounded-md border border-transparent bg-subtle px-2.5 text-fg-muted focus-within:border-accent focus-within:bg-surface">
           <Search size={14} strokeWidth={1.5} className="shrink-0" />
           <input
             type="search"

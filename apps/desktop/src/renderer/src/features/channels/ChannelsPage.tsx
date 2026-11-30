@@ -25,7 +25,8 @@ import { ShareChannelDialog, UnshareChannelDialog } from './ShareDialogs'
 import { canDispatch, hasThreads, myRole, sideHost } from './teamModel'
 import { channelDraftKey } from './draftKey'
 import { appendComposerInline } from '@/features/engine/drafts'
-import { ChannelDialog } from './ChannelDialogs'
+import { AgentDialog, ChannelDialog } from './ChannelDialogs'
+import { addableAgents } from './model'
 import { pinTarget, SLASH_IDS, type SlashId } from './slash'
 import { useAppMode } from '@/features/coding/mode'
 
@@ -84,6 +85,7 @@ export function ChannelsPage({
   const composer = useRef<HTMLTextAreaElement>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [sharing, setSharing] = useState<'share' | 'unshare' | null>(null)
+  const [addingAgent, setAddingAgent] = useState(false)
   const toast = useToast()
   const appMode = useAppMode()
   const channels = useChannels(s => s.channels)
@@ -279,6 +281,9 @@ export function ChannelsPage({
             openTasks={host ? 0 : openTaskCount(messages)}
             onShare={!host && !archived && connection !== 'unavailable' ? () => setSharing('share') : undefined}
             onUnshare={host ? undefined : () => setSharing('unshare')}
+            onAddAgent={
+              channelsLive && !host && !archived && channel.scope === 'local' ? () => setAddingAgent(true) : undefined
+            }
             side={
               (host ?? channel).scope === 'team' && canDispatch(hostRole) && connection !== 'unavailable'
                 ? { unread: host ? 0 : sideUnread }
@@ -401,6 +406,14 @@ export function ChannelsPage({
           />
         )}
       </CollapsibleSlot>
+      {addingAgent && (
+        <AgentDialog
+          channel={channel}
+          editing={null}
+          others={addableAgents(channel, members)}
+          onClose={() => setAddingAgent(false)}
+        />
+      )}
       {settingsOpen && <ChannelDialog channel={channel} agents={[]} onClose={() => setSettingsOpen(false)} />}
       {sharing === 'share' && channel.scope === 'local' && (
         <ShareChannelDialog

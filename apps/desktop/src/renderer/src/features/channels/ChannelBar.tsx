@@ -1,9 +1,9 @@
-// 频道区顶上的一条（docs/ui/channels-unify.md §1、§2）：谁能看到的标记、「消息 / 任务」切换。频道名在窗口顶栏里，这里不重复
+// 频道区顶上的一条（docs/ui/channels-unify.md §1、§2）：谁能看到的标记、项目、「消息 / 任务」切换、「添加 AI 成员」。频道名在窗口顶栏里，这里不重复
 import { useState } from 'react'
-import { ArrowLeftRight, Lock, Settings, UserPlus, Users } from 'lucide-react'
+import { ArrowLeftRight, Bot, FolderClosed, Lock, Settings, UserPlus, Users } from 'lucide-react'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../i18n/core'
-import { cn } from '@/ui'
+import { Button, cn } from '@/ui'
 import { SEGMENT_TRACK, segmentItem } from '@/ui/Segmented'
 import { ActionMenu, type MenuAction } from '@/ui/ActionMenu'
 import type { Channel } from '@/data/types'
@@ -32,6 +32,7 @@ export function ChannelBar({
   openTasks,
   onShare,
   onUnshare,
+  onAddAgent,
   side,
 }: {
   channel: Channel
@@ -45,6 +46,8 @@ export function ChannelBar({
   onShare?: () => void
   /** 团队的频道、我是所有者：改回只有我 */
   onUnshare?: () => void
+  /** 本机频道：顶栏的「添加 AI 成员」主按钮（之前只在右侧面板里一个小按钮，不好找）；没有时不出 */
+  onAddAgent?: () => void
 }) {
   useI18n()
   const team = useChannels(s => (channel.teamId ? (s.teams.find(t => t.id === channel.teamId) ?? null) : null))
@@ -73,7 +76,10 @@ export function ChannelBar({
   )
   const hint = tr(shared ? 'unify.aud.teamBody' : 'unify.aud.meBody')
   return (
-    <div data-channel-bar="" className="flex h-11 shrink-0 items-center gap-3 border-b border-line-subtle pr-3 pl-5">
+    <div
+      data-channel-bar=""
+      className="flex h-12 shrink-0 items-center gap-3 border-b border-line bg-surface pr-3 pl-5"
+    >
       {actions.length > 0 ? (
         <button
           type="button"
@@ -94,6 +100,16 @@ export function ChannelBar({
         <span data-channel-audience={shared ? 'team' : 'me'} title={hint} className={pill}>
           <Icon size={13} strokeWidth={1.75} className="shrink-0" />
           <span className="min-w-0 truncate">{label}</span>
+        </span>
+      )}
+      {channel.project && !shared && (
+        <span
+          data-channel-project=""
+          title={channel.project}
+          className="flex min-w-0 shrink items-center gap-1 text-meta text-fg-muted"
+        >
+          <FolderClosed size={13} strokeWidth={1.5} className="shrink-0" />
+          <span className="min-w-0 truncate">{channel.project}</span>
         </span>
       )}
       <p className="min-w-0 flex-1 truncate text-meta text-fg-faint" title={channel.topic ?? undefined}>
@@ -122,6 +138,17 @@ export function ChannelBar({
           </button>
         ))}
       </div>
+      {onAddAgent && (
+        <Button
+          variant="primary"
+          icon={Bot}
+          data-channel-add-agent=""
+          className="h-7 shrink-0 px-2.5 text-meta"
+          onClick={onAddAgent}
+        >
+          {tr('channels.members.addAgent')}
+        </Button>
+      )}
       {menu && (
         <ActionMenu
           x={menu.x}

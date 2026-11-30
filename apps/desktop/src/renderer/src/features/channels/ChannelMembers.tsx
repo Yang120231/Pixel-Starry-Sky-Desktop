@@ -30,7 +30,7 @@ import type { AgentMember, Channel, ChannelAgentStatus, ChannelMember, HumanMemb
 import type { AgentConfig, AgentPolicy, ChannelNotify, ChannelTaskStatus } from '../../../../shared/types/channels'
 import { DEFAULT_LEAD_AUTO, usesTaskCopies } from '../../../../shared/types/channels'
 import { agentCredit, machineLabel, MemberAvatar } from './ChannelMessage'
-import { channelLoad, dirConflicts, memberLoad } from './model'
+import { addableAgents, channelLoad, dirConflicts, memberLoad } from './model'
 import { AvatarPicker } from './AvatarPicker'
 import { AgentDialog, ChannelDialog } from './ChannelDialogs'
 import { SavePresetDialog } from './ChannelPresets'
@@ -643,11 +643,7 @@ export function ChannelMembers({
   const leadShown = leadOptions.find(m => m.id === channel.lead)?.id ?? ''
   const locked = useChannels(s => s.leadAutoPolicy) === 'locked'
   const usage = channel.scope === 'local' ? usageText(channel.usage) : null
-  // 可以加进来的：我自己的全局 AI 成员（别人的、团队频道里登记的不算）
-  const others = allMembers.filter(
-    (m): m is AgentMember =>
-      m.kind === 'agent' && !channel.memberIds.includes(m.id) && m.mine !== false && !m.teamAgentId,
-  )
+  const others = addableAgents(channel, allMembers)
   const team = channel.scope === 'team'
   const role = useChannels(s => myRole(s.teams, channel.teamId))
   const teamInfo = useChannels(s => (channel.teamId ? (s.teams.find(t => t.id === channel.teamId) ?? null) : null))
@@ -779,7 +775,7 @@ export function ChannelMembers({
               <Button
                 icon={Bot}
                 variant="ghost"
-                className="h-7 px-2 text-meta"
+                className="h-7 bg-accent-soft px-2 text-meta text-accent-fg hover:bg-accent-soft hover:text-accent-fg hover:opacity-85"
                 aria-label={tr('channels.members.addAgent')}
                 onClick={() =>
                   live ? setDialog({ kind: 'agent', editing: null }) : comingSoon(tr('channels.members.addAgent'))
