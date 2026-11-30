@@ -18,6 +18,7 @@ import { tr } from '@/i18n/core'
 import './composerInput.css'
 import { addPaste, nextPasteId, pasteField, resetPastes, restoreEffects, shouldFold, trimBlankLines } from './pasteFold'
 import { pasteDecorations } from './pasteView'
+import { overflowState } from './overflowHint'
 import { loadPastes, savePastes } from './pasteStore'
 import { composerMenuActions } from '../contextMenu/composerMenu'
 
@@ -51,6 +52,8 @@ interface Props {
   onContentHeight(height: number): void
   /** 底部内边距小一点（ChatGPT 风格，按钮在卡片右下角） */
   tight?: boolean
+  /** 高度是跟着内容自动算的（没被用户拖过）：变化时加过渡；拖动时不加，不然跟不上手 */
+  auto?: boolean
   ariaControls?: string
   ariaActiveDescendant?: string
   className?: string
@@ -154,6 +157,28 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(function Com
   /** 按了 Ctrl+Shift+V：接下来的粘贴不折 */
   const plainPaste = useRef(0)
   const placeholderSlot = useRef(new Compartment())
+  /** 右下角的「第几行 / 共几行」：直接改 DOM，不走 React，滚动和打字时不重渲染整个输入框 */
+  const counter = useRef<HTMLSpanElement | null>(null)
+  // 内容超过高度上限时的提示（overflowHint.ts）：哪一边还有内容、光标在第几行
+  // 读尺寸放进编辑器自己的测量周期（requestMeasure）：更新回调里直接读 scrollHeight 会让每次按键都多排版一次；同一帧里多次请求只量一次
+  const syncOverflow = (v: EditorView): void =>
+    v.requestMeasure({
+      key: 'composer-overflow',
+      read: () => overflowState(v.scrollDOM),
+      write: ({ over, up, down }) => {
+        const el = host.current
+        if (!el) return
+        el.toggleAttribute('data-more-up', up)
+        el.toggleAttribute('data-more-down', down)
+        if (!counter.current) return
+        counter.current.hidden = !over
+        if (over)
+          counter.current.textContent = tr('composer.lineCount', {
+            n: v.state.doc.lineAt(v.state.selection.main.head).number,
+            m: v.state.doc.lines,
+          })
+      },
+    })
   const [menu, setMenu] = useState<{ x: number; y: number; actions: MenuAction[] } | null>(null)
 
   const handle: ComposerInputHandle = {
@@ -260,6 +285,7 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(function Com
             savePastes(key, update.state.field(pasteField))
           if (update.geometryChanged || update.heightChanged || update.docChanged)
             p.onContentHeight(inputContentHeight(update.view))
+          syncOverflow(update.view)
         }),
       ],
     })
@@ -270,8 +296,30 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(function Com
     if (!host.current) return
     const { composerKey, value } = latest.current
     const state = createState(value, composerKey)
-    if (!view.current) view.current = new EditorView({ state, parent: host.current })
-    else view.current.setState(state)
+    if (!view.current) {
+      const created = new EditorView({ state, parent: host.current })
+      view.current = created
+      // 滚动不触发编辑器的更新，单独听（滚动区跟着编辑器一起销毁）
+      created.scrollDOM.addEventListener('scroll', () => syncOverflow(created), { passive: true })
+      // 行数标签和过渡结束的监听挂在外层上，只挂一次：编辑器可能销毁再建（开发模式会），外层一直在
+      if (!counter.current) {
+        const label = document.createElement('span')
+        label.className = 'composer-line-count'
+        label.hidden = true
+        label.setAttribute('aria-hidden', 'true')
+        counter.current = label
+        // 高度过渡期间量到的是中间状态（框还没长够，看着像超出了）：过渡结束再量一次
+        host.current.addEventListener('transitionend', event => {
+          if (event.propertyName === 'height' && event.target === host.current && view.current)
+            syncOverflow(view.current)
+        })
+      }
+      host.current.append(counter.current)
+    } else view.current.setState(state)
+    // 刚挂上、换了一份草稿：高度直接到位，不从上一份的高度滑过去（只有打字、删字时才过渡）
+    const el = host.current
+    el.style.transition = 'none'
+    requestAnimationFrame(() => (el.style.transition = ''))
     keyRef.current = composerKey
     view.current.dispatch({
       effects: resetPastes.of(loadPastes(composerKey)),
@@ -279,6 +327,7 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(function Com
     })
     registry.set(composerKey, handle)
     latest.current.onContentHeight(inputContentHeight(view.current))
+    syncOverflow(view.current)
     return () => {
       if (registry.get(composerKey) === handle) registry.delete(composerKey)
     }
@@ -349,6 +398,7 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(function Com
       <div
         ref={host}
         data-composer-input
+        data-auto-height={props.auto ? '' : undefined}
         className={cn(
           'composer-input selectable min-w-0 flex-1',
           props.tight && 'composer-input-tight',

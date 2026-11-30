@@ -7,3 +7,51 @@
 .composer-input.composer-input-tight {
   --ci-pb: 8px;
 }
+
+/* 高度跟着内容变（docs/ui/composer-height.md）：自动算的高度变化时过渡；用户拖着调高度时不加，不然跟不上手 */
+.composer-input {
+  position: relative;
+}
+.composer-input[data-auto-height] {
+  transition: height var(--dur-base) var(--ease-out);
+}
+:root[data-motion='off'] .composer-input {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-motion='system'] .composer-input {
+    transition: none;
+  }
+}
+
+/* 内容超过上限、在框里滚动时：上面 / 下面还有内容的那一边渐隐。用遮罩不用盖一层底色：输入框的底色随主题、壁纸、极简模式变 */
+.composer-input[data-more-up] .cm-scroller {
+  mask-image: linear-gradient(transparent, #000 20px);
+}
+.composer-input[data-more-down] .cm-scroller {
+  mask-image: linear-gradient(#000 calc(100% - 20px), transparent);
+}
+.composer-input[data-more-up][data-more-down] .cm-scroller {
+  mask-image: linear-gradient(transparent, #000 20px, #000 calc(100% - 20px), transparent);
+}
+/* 右下角「第几行 / 共几行」，落在底部留白里，不挡字、不接点击 */
+.composer-line-count {
+  position: absolute;
+  right: var(--ci-px);
+  bottom: 0;
+  font-size: var(--text-label);
+  line-height: var(--ci-pb);
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+/* 拖过高度之后：卡片上边缘出现「恢复自动高度」，鼠标在输入框上或焦点在里面时才显示 */
+.composer-auto-height {
+  opacity: 0;
+  transition: opacity var(--dur-fast);
+}
+.composer-card:hover .composer-auto-height,
+.composer-card:focus-within .composer-auto-height {
+  opacity: 1;
+}

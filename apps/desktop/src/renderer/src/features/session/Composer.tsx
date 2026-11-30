@@ -126,7 +126,8 @@ import { useAppMode } from '@/features/coding/mode'
 
 /** text-prose 是 14px / 1.7，行高取整成 24px，增高计算和样式共用 */
 const LINE_HEIGHT = 24
-const MAX_ROWS = 8
+// 自动变高最多几行（原来 8 行，写一段说明就满了；docs/ui/composer-height.md §4）。和粘贴折叠的 8 行阈值无关
+const MAX_ROWS = 12
 /** 输入区上下内边距（pt-3.5 + pb-3.5） */
 export { CARD_STYLE } from './composerStyles'
 import { CARD_STYLE } from './composerStyles'
@@ -514,7 +515,7 @@ export function Composer({
     return () => observer.disconnect()
   }, [style])
 
-  // 高度：没拖过时跟着内容长，最多 8 行（再不超过窗格一半）；拖过就用拖的高度
+  // 高度：没拖过时跟着内容长，最多 MAX_ROWS 行（再不超过窗格一半）；拖过就用拖的高度
   const automaticMax = Math.min(LINE_HEIGHT * MAX_ROWS + paddingY, maxHeight)
   const textHeight = Math.max(
     56,
@@ -1159,6 +1160,18 @@ export function Composer({
             onCancel={() => setLayoutSize('composerHeight', composerHeight, true)}
             onReset={() => setLayoutSize('composerHeight', null, true)}
           />
+          {/* 拖过之后高度不再跟着内容变：给一个看得见的恢复入口（双击上边也行，但只有悬停提示里写着） */}
+          {composerHeight !== null && (
+            <button
+              type="button"
+              data-composer-auto-height
+              title={tr('composer.autoHeightHint')}
+              onClick={() => setLayoutSize('composerHeight', null, true)}
+              className="composer-auto-height press absolute -top-2.5 right-5 z-10 inline-flex h-5 items-center rounded-full border border-line-card bg-popover px-2 text-label text-fg-muted hover:text-fg focus-visible:opacity-100"
+            >
+              {tr('composer.autoHeight')}
+            </button>
+          )}
           {live && live.permissionMode === 'full' && <FullAccessStrip live={live} />}
           {live?.planning && <PlanReadyBar live={live} />}
           {live && (
@@ -1315,6 +1328,7 @@ export function Composer({
                           : translate(composer.placeholder)
               }
               height={textHeight}
+              auto={composerHeight === null}
               onContentHeight={setContentHeight}
               tight={chatgpt}
               className="text-prose text-fg"

@@ -161,4 +161,11 @@ export const attachmentMessages = {
   'composer.paste.expand': { zh: '点开查看和修改', en: 'Click to view and edit' },
   'composer.paste.collapse': { zh: '收起', en: 'Collapse' },
   'composer.input': { zh: '消息输入框', en: 'Message input' },
+  // 输入框高度（docs/ui/composer-height.md）
+  'composer.lineCount': { zh: '第 {n} / {m} 行', en: 'Line {n} / {m}' },
+  'composer.autoHeight': { zh: '恢复自动高度', en: 'Auto height' },
+  'composer.autoHeightHint': {
+    zh: '输入框的高度是你拖出来的，不再跟着内容变；点这里恢复',
+    en: 'You resized the input, so it no longer follows its content. Click to restore.',
+  },
 } as const
