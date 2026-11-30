@@ -27,7 +27,7 @@ class _DemoSocket implements RelaySocket {
   @override
   void listen(
     void Function(Object message) onMessage, {
-    required void Function(int? code) onDone,
+    required void Function(int? code, String? reason) onDone,
   }) {
     _onMessage = onMessage;
   }

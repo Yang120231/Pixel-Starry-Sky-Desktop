@@ -6,10 +6,10 @@ import 'dart:typed_data';
 import 'route.dart';
 
 abstract interface class RelaySocket {
-  /// 收到文本（String）或二进制（Uint8List）；断开时 onDone 带关闭码（没有时 null）
+  /// 收到文本（String）或二进制（Uint8List）；断开时 onDone 带关闭码（没有时 null）和原因（中转给的或系统报的错，没有时 null）
   void listen(
     void Function(Object message) onMessage, {
-    required void Function(int? code) onDone,
+    required void Function(int? code, String? reason) onDone,
   });
   void send(Object data);
   void close();
@@ -46,7 +46,7 @@ class _IoSocket implements RelaySocket {
   @override
   void listen(
     void Function(Object message) onMessage, {
-    required void Function(int? code) onDone,
+    required void Function(int? code, String? reason) onDone,
   }) {
     _sub = _ws.listen(
       (data) {
@@ -56,8 +56,9 @@ class _IoSocket implements RelaySocket {
           onMessage(data is Uint8List ? data : Uint8List.fromList(data));
         }
       },
-      onDone: () => onDone(_ws.closeCode),
-      onError: (Object _) => onDone(_ws.closeCode),
+      onDone: () => onDone(_ws.closeCode, _ws.closeReason),
+      // dart:io 底层连接一出错就把关闭码记成 1002（不是中转发的）：不传它，传系统报的错
+      onError: (Object e) => onDone(null, socketError(e)),
       cancelOnError: true,
     );
   }
@@ -73,6 +74,19 @@ class _IoSocket implements RelaySocket {
     // 死连接上关闭握手可能很久才完成：不等它，立刻不再收消息
     _sub?.cancel();
   }
+}
+
+/// 连接出错时日志里写的原因：系统的错误文字（如「Connection reset by peer」），只留第一行
+String socketError(Object e) {
+  final text = switch (e) {
+    SocketException(:final osError?) when osError.message.isNotEmpty =>
+      osError.message,
+    SocketException(:final message) => message,
+    WebSocketException(:final message) => message,
+    _ => '$e',
+  };
+  final line = text.trim().split('\n').first;
+  return line.isEmpty ? '${e.runtimeType}' : line;
 }
 
 /// 按线路连中转（docs/mobile-app.md §20）：正式站按 CDN → 直连 → IP 依次试，每档最多等 8 秒；别的地址直接连

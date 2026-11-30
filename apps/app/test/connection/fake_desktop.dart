@@ -10,13 +10,13 @@ class FakeSocket implements RelaySocket {
   FakeSocket(this.desktop);
   final FakeDesktop desktop;
   void Function(Object message)? _onMessage;
-  void Function(int? code)? _onDone;
+  void Function(int? code, String? reason)? _onDone;
   bool closed = false;
 
   @override
   void listen(
     void Function(Object message) onMessage, {
-    required void Function(int? code) onDone,
+    required void Function(int? code, String? reason) onDone,
   }) {
     _onMessage = onMessage;
     _onDone = onDone;
@@ -36,11 +36,11 @@ class FakeSocket implements RelaySocket {
     if (!closed) _onMessage?.call(message);
   });
 
-  /// 中转关闭连接
-  void drop(int code) {
+  /// 中转关闭连接（reason：中转给的原因或系统报的错）
+  void drop(int code, [String? reason]) {
     if (closed) return;
     closed = true;
-    scheduleMicrotask(() => _onDone?.call(code));
+    scheduleMicrotask(() => _onDone?.call(code, reason));
   }
 }
 

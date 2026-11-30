@@ -384,7 +384,8 @@ class ChannelList extends ChangeNotifier {
         ]);
       error = null;
     } catch (e) {
-      if (_disposed) return;
+      // 连接断了：不报错，重连后按连上重新取
+      if (_disposed || linkDropped(e)) return;
       error = '$e';
     }
     loaded = true;
@@ -440,7 +441,8 @@ class ChannelTimeline extends ChangeNotifier {
       more = r['more'] == true;
       error = null;
     } catch (e) {
-      if (_disposed) return;
+      // 连接断了：不报错，重连后按连上重新取
+      if (_disposed || linkDropped(e)) return;
       error = '$e';
     }
     loaded = true;

@@ -62,7 +62,8 @@ class SessionController extends ChangeNotifier {
             notifyListeners();
           },
           onError: (Object e) {
-            if (gen != _generation) return;
+            // 连接断了：不报错，重连后按连上重新取
+            if (gen != _generation || linkDropped(e)) return;
             error = '$e';
             notifyListeners();
           },
@@ -99,7 +100,7 @@ class SessionController extends ChangeNotifier {
       ]);
       view = prependOlder(view, Tail.parse(raw));
     } catch (e) {
-      error = '$e';
+      if (!linkDropped(e)) error = '$e';
     } finally {
       loadingOlder = false;
       notifyListeners();

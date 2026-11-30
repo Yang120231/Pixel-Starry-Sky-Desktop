@@ -56,7 +56,10 @@ class FakeNotifier implements Notifier {
   }
 
   @override
-  Future<void> keepAlive(String? text) async => alive.add(text);
+  Future<bool> keepAlive(String? text) async {
+    alive.add(text);
+    return text != null;
+  }
 }
 
 void main() {

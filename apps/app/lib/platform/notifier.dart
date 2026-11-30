@@ -38,8 +38,8 @@ abstract interface class Notifier {
   /// 处理完通知上的审批后显示的一行结果（几秒后消失）
   Future<void> showResult(String text);
 
-  /// 安卓：前台服务保持连接（通知栏常驻一条）；别的平台什么都不做
-  Future<void> keepAlive(String? text);
+  /// 安卓：前台服务保持连接（通知栏常驻一条）；别的平台什么都不做。返回这次开没开成（关掉、别的平台为 false）
+  Future<bool> keepAlive(String? text);
 }
 
 class NoopNotifier implements Notifier {
@@ -62,7 +62,7 @@ class NoopNotifier implements Notifier {
   @override
   Future<void> showResult(String text) async {}
   @override
-  Future<void> keepAlive(String? text) async {}
+  Future<bool> keepAlive(String? text) async => false;
 }
 
 /// 主 isolate 收通知按钮的端口名
@@ -291,15 +291,18 @@ class LocalNotifier implements Notifier {
   }
 
   @override
-  Future<void> keepAlive(String? text) async {
-    if (!Platform.isAndroid) return;
+  Future<bool> keepAlive(String? text) async {
+    if (!Platform.isAndroid) return false;
     await init();
     final android = _android;
-    if (android == null) return;
+    if (android == null) {
+      if (text == null) return false;
+      throw StateError('通知插件没初始化');
+    }
     if (text == null) {
       if (_service) await android.stopForegroundService();
       _service = false;
-      return;
+      return false;
     }
     await android.startForegroundService(
       id: _serviceId,
@@ -322,5 +325,6 @@ class LocalNotifier implements Notifier {
       },
     );
     _service = true;
+    return true;
   }
 }

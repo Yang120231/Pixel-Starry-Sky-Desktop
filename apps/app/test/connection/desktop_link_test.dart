@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pixelsky_app/app/log.dart';
 import 'package:pixelsky_app/connection/desktop_link.dart';
 import 'package:pixelsky_app/connection/pairing.dart';
 import 'package:pixelsky_app/link/link.dart';
@@ -290,5 +291,128 @@ void main() {
     expect((h.version, h.access, h.tools), (1, 'act', false));
     expect(Hello.parse(null).access, 'view');
     unawaited(Future<void>.value());
+  });
+
+  group('后台回来断线（docs/mobile-app.md §23）', () {
+    List<String> logs(String source) => [
+      for (final e in appLog.entries)
+        if (e.source == source) e.text,
+    ];
+
+    test('断线日志写中转给的原因或系统报的错，不再写 dart:io 的 1002', () {
+      fakeAsync((async) {
+        appLog.clear();
+        final d = FakeDesktop(secret: newPairingSecret());
+        final h = Harness(d, pendingPairing(d));
+        h.link.start();
+        async.elapse(Duration.zero);
+        d.socket!.drop(1001, 'ping timeout');
+        async.elapse(Duration.zero);
+        expect(logs('连接').last, contains('（第 1 次，关闭码 1001：ping timeout）'));
+        async.elapse(const Duration(seconds: 5));
+        expect(h.link.state, LinkState.ready);
+        d.socket!.drop(0, 'Connection reset by peer');
+        async.elapse(Duration.zero);
+        expect(logs('连接').last, contains('（第 1 次，Connection reset by peer）'));
+        h.link.stop();
+      });
+    });
+
+    test('连接断了导致的调用失败不逐条记日志，也认得出来', () {
+      fakeAsync((async) {
+        appLog.clear();
+        final d = FakeDesktop(secret: newPairingSecret());
+        final h = Harness(d, pendingPairing(d));
+        h.link.start();
+        async.elapse(Duration.zero);
+        d.online = false; // 电脑不回：调用一直等着
+        Object? error;
+        h.link.call('engine:sessions').catchError((Object e) => error = e);
+        async.elapse(Duration.zero);
+        d.socket!.drop(0, 'Connection reset by peer');
+        async.elapse(Duration.zero);
+        expect(error, isNotNull);
+        expect(linkDropped(error!), isTrue);
+        expect(logs('调用'), isEmpty);
+        h.link.stop();
+      });
+    });
+
+    test('后台待久了回来：先标成正在确认，探通了回到 ready，不重连', () {
+      fakeAsync((async) {
+        final d = FakeDesktop(secret: newPairingSecret());
+        final h = Harness(d, pendingPairing(d));
+        h.link.start();
+        async.elapse(Duration.zero);
+        h.link.away(true);
+        async.elapse(const Duration(seconds: 20));
+        h.states.clear();
+        h.link.wake();
+        expect(h.link.state, LinkState.handshaking);
+        async.elapse(Duration.zero);
+        expect(h.link.state, LinkState.ready);
+        expect(h.states, [LinkState.handshaking, LinkState.ready]);
+        expect(d.sockets, hasLength(1));
+        // 确认期间没发出去的「在前台了」补上
+        expect(d.calls.last, 'away');
+        h.link.stop();
+      });
+    });
+
+    test('后台待久了回来、连接其实已经不通：3 秒没回就重连', () {
+      fakeAsync((async) {
+        final d = FakeDesktop(secret: newPairingSecret());
+        final h = Harness(d, pendingPairing(d));
+        h.link.start();
+        async.elapse(Duration.zero);
+        h.link.away(true);
+        async.elapse(const Duration(minutes: 2));
+        d.online = false; // 系统掐了连接，探的那条到不了
+        h.link.wake();
+        async.elapse(Duration.zero); // 探的那条（加密是异步的）发出去、丢了
+        d.online = true;
+        async.elapse(const Duration(seconds: 2));
+        expect(h.link.state, LinkState.handshaking);
+        expect(d.sockets, hasLength(1));
+        async.elapse(const Duration(seconds: 2));
+        expect(d.sockets, hasLength(2));
+        expect(h.link.state, LinkState.ready);
+        h.link.stop();
+      });
+    });
+
+    test('确认期间电脑下线：按下线显示，不另外重连', () {
+      fakeAsync((async) {
+        final d = FakeDesktop(secret: newPairingSecret());
+        final h = Harness(d, pendingPairing(d));
+        h.link.start();
+        async.elapse(Duration.zero);
+        h.link.away(true);
+        async.elapse(const Duration(seconds: 20));
+        h.link.wake();
+        d.goOffline();
+        async.elapse(const Duration(seconds: 10));
+        expect(h.link.state, LinkState.desktopOffline);
+        expect(d.sockets, hasLength(1));
+        h.link.stop();
+      });
+    });
+
+    test('在后台没多久：只探一下，不改状态', () {
+      fakeAsync((async) {
+        final d = FakeDesktop(secret: newPairingSecret());
+        final h = Harness(d, pendingPairing(d));
+        h.link.start();
+        async.elapse(Duration.zero);
+        h.link.away(true);
+        async.elapse(const Duration(seconds: 5));
+        h.states.clear();
+        h.link.wake();
+        async.elapse(Duration.zero);
+        expect(h.states, isEmpty);
+        expect(h.link.state, LinkState.ready);
+        h.link.stop();
+      });
+    });
   });
 }

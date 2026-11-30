@@ -13,6 +13,7 @@ import '../data/team_inbox.dart';
 import '../protocol/json.dart';
 import '../i18n/i18n.dart';
 import '../platform/notifier.dart';
+import 'log.dart';
 import 'settings.dart';
 
 class BackgroundWatcher {
@@ -139,9 +140,20 @@ class BackgroundWatcher {
         p.timer.cancel();
       }
       _pending.clear();
-      notifier.keepAlive(null).catchError((Object _) {});
-    } else if (settings.keepAlive && keepAliveText != null) {
-      notifier.keepAlive(keepAliveText).catchError((Object _) {});
+      notifier.keepAlive(null).catchError((Object _) => false);
+    } else if (keepAliveText != null) {
+      // 记下切到后台时保活开没开成：回来时发现断线，据此判断是系统掐的还是保活没开（docs/mobile-app.md §23）
+      if (!settings.keepAlive) {
+        appLog.info('后台', '切到后台；「后台保持连接」关着，系统可能会断开连接');
+        return;
+      }
+      notifier.keepAlive(keepAliveText).then(
+        (on) {
+          if (on) appLog.info('后台', '切到后台，已开保持连接');
+        },
+        onError: (Object e) =>
+            appLog.warn('后台', '切到后台，保持连接没开成：${'$e'.split('\n').first}'),
+      );
     }
   }
 
