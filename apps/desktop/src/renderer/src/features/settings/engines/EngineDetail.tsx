@@ -81,23 +81,38 @@ export function EngineDetail({
   const [confirmFull, setConfirmFull] = useState(false)
   // Codex 的并在「会话」组里，Claude Code 的在「多会话」组里
   const peekRow = (
-    <Row
-      title={tr('settings.engines.EngineDetail.peekSessions')}
-      description={tr('settings.engines.EngineDetail.peekSessionsHint')}
-      control={
-        <Select
-          label={tr('settings.engines.EngineDetail.peekSessions')}
-          value={config.peekSessions}
-          onChange={v => run({ peekSessions: v as PeekScope })}
-          options={PEEK_OPTIONS.map(o => ({
-            value: o.value,
-            get label() {
-              return tr(o.key)
-            },
-          }))}
-        />
-      }
-    />
+    <>
+      <Row
+        title={tr('settings.engines.EngineDetail.peekSessions')}
+        description={tr('settings.engines.EngineDetail.peekSessionsHint')}
+        control={
+          <Select
+            label={tr('settings.engines.EngineDetail.peekSessions')}
+            value={config.peekSessions}
+            onChange={v => run({ peekSessions: v as PeekScope })}
+            options={PEEK_OPTIONS.map(o => ({
+              value: o.value,
+              get label() {
+                return tr(o.key)
+              },
+            }))}
+          />
+        }
+      />
+      {/* 派活（docs/ui/import-collab.md「第 5 项③ 加派活」）：范围跟查看一样，查看关着时不能开 */}
+      <Row
+        title={tr('settings.engines.EngineDetail.peerSend')}
+        description={tr('settings.engines.EngineDetail.peerSendHint')}
+        control={
+          <Switch
+            checked={config.peerSend}
+            disabled={config.peekSessions === 'off'}
+            label={tr('settings.engines.EngineDetail.peerSend')}
+            onChange={on => run({ peerSend: on })}
+          />
+        }
+      />
+    </>
   )
 
   return (

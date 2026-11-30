@@ -12,7 +12,7 @@ import { ExtensionService } from './service'
 import { selectedMachine, type AppContext } from '../app/context'
 import { resolveWorkspace } from '../workspace/resolve'
 import { HISTORY_SERVER_NAME, type HistoryServer } from '../engine/history-mcp'
-import { THREADS_SERVER_NAME, type ThreadsServer } from '../engine/threads-mcp'
+import { THREADS_READ_TOOLS, THREADS_SERVER_NAME, type ThreadsServer } from '../engine/threads-mcp'
 import type { LocalMcpEntry } from '../engine/local-mcp'
 import { CHANNEL_SERVER_NAME } from '../channels/channel-mcp'
 
@@ -82,8 +82,10 @@ export class Extensions {
     )
     // 扩展的连接器变了（同意、改值、停用、更新）要换进程；key 只有哈希
     const base = packMcp.key && !only ? { ...launched, key: launched.key + '|packmcp:' + packMcp.key } : launched
-    // 这些工具只读（频道工具只在频道里留记录），不用每次都等用户批准
-    const allow = Object.keys(servers).map(name => `mcp__${name}`)
+    // 这些工具只读（频道工具只在频道里留记录），不用每次都等用户批准；派活（send_thread）除外，照常问
+    const allow = Object.keys(servers).flatMap(name =>
+      name === THREADS_SERVER_NAME ? THREADS_READ_TOOLS.map(t => `mcp__${name}__${t}`) : [`mcp__${name}`],
+    )
     const allowed = allow.length ? { ...base, allowTools: allow } : base
     // 队友派来的活（docs/multica-learn.md §11.4）：引擎也不读用户级 MCP，只用项目里的
     // oh-my-pi 的应用自己的工具走扩展（omp/tools-ext.ts）；隔离靠启动时的叠加设置，key 里带上才会换进程

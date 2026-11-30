@@ -197,6 +197,7 @@ describe('本机引擎详情设置', () => {
       hidden: false,
       peerMessages: false,
       peekSessions: 'off',
+      peerSend: false,
     })
     const s = host.createSession({ projectId: project(host).id })
     await host.send(s.id, '你好')
@@ -247,6 +248,16 @@ describe('本机引擎详情设置', () => {
     await host.setEngineConfig('codex', { peekSessions: 'off' })
     expect(host.engineConfig().codex.peekSessions).toBe('off')
     await expect(host.setEngineConfig('claude', { peekSessions: 'some' as 'all' })).rejects.toThrow('查看本机其他会话')
+    // 也允许派活（D385）：默认关，只认布尔值
+    expect(host.engineConfig().claude.peerSend).toBe(false)
+    await host.setEngineConfig('claude', { peerSend: true })
+    expect(host.engineConfig().claude.peerSend).toBe(true)
+    expect(host.engineConfig().codex.peerSend).toBe(false)
+    await host.setEngineConfig('claude', { peerSend: false })
+    expect(host.engineConfig().claude.peerSend).toBe(false)
+    await expect(host.setEngineConfig('claude', { peerSend: 'yes' as unknown as boolean })).rejects.toThrow(
+      '也允许派活',
+    )
   })
 
   it('改了引擎级选项，已开始的会话在下一条消息前重启进程并接上原对话', async () => {

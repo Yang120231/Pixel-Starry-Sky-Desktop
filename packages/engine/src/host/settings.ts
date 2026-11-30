@@ -246,6 +246,7 @@ export class HostSettings {
     args: string[]
     peerMessages: boolean
     peekSessions: PeekScope
+    peerSend: boolean
     subagentModel: string | null
     subagentEffort: Effort | null
     subagentFollowAdvisor: boolean
@@ -264,6 +265,7 @@ export class HostSettings {
       args: Array.isArray(o.args) ? o.args.filter((a): a is string => typeof a === 'string') : [],
       peerMessages: o.peerMessages === true,
       peekSessions: o.peekSessions === 'project' || o.peekSessions === 'all' ? o.peekSessions : 'off',
+      peerSend: o.peerSend === true,
       subagentModel: typeof o.subagentModel === 'string' && o.subagentModel ? o.subagentModel : null,
       subagentEffort: EFFORTS.includes(o.subagentEffort as Effort) ? (o.subagentEffort as Effort) : null,
       subagentFollowAdvisor: engine === 'codex' && o.subagentFollowAdvisor === true,
@@ -427,6 +429,11 @@ export class HostSettings {
       if (!PEEK_SCOPES.includes(patch.peekSessions)) throw new Error('「查看本机其他会话」的值不对')
       if (patch.peekSessions === 'off') delete options.peekSessions
       else options.peekSessions = patch.peekSessions
+    }
+    if (patch.peerSend !== undefined) {
+      if (typeof patch.peerSend !== 'boolean') throw new Error('「也允许派活给别的会话」的值不对')
+      if (patch.peerSend) options.peerSend = true
+      else delete options.peerSend
     }
     if (patch.rememberChoices !== undefined) {
       if (typeof patch.rememberChoices !== 'boolean') throw new Error('「记住会话里的选择」的值不对')

@@ -143,6 +143,8 @@ export type SessionDefaults = Pick<
  *   收到后会自己开一轮，界面看不到消息原文；docs/ui/import-collab.md 第 5 项④）
  * - peekSessions：让 AI 只读地查看本机其他会话（pixelsky_threads 的 list_threads / read_thread，docs/ui/import-collab.md
  *   第 5 项③）：off 关闭（默认），project 同一个项目里的，all 本机所有的。只对 Claude Code、Codex 生效
+ * - peerSend：「查看本机其他会话」开着时也给 send_thread，能派活给看得到的会话（默认关；目标须是每次都问 / 计划、
+ *   不是频道成员，派来的那一轮不能再派，docs/ui/import-collab.md「第 5 项③ 加派活」）
  * - subagentModel / subagentEffort：Codex 派出的子智能体用的模型和推理强度（docs/ui/codex-subagent-model.md）；
  *   null 跟随主会话。只对 Codex 生效，经 `agents.default_subagent_model` 传给它，角色自带模型的（explorer）不受影响
  * - inputPrediction：Codex 每轮结束后预测用户下一句，显示成灰字按 Tab 填入（docs/ui/codex-input-prediction.md）。只对 Codex 生效
@@ -166,6 +168,7 @@ export interface EngineLocalConfig {
   rememberChoices: boolean
   peerMessages: boolean
   peekSessions: PeekScope
+  peerSend: boolean
   subagentModel: string | null
   subagentEffort: Effort | null
   subagentFollowAdvisor?: boolean

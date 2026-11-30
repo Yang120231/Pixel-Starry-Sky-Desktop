@@ -66,8 +66,8 @@ export default async function pixelskyTools(pi) {
       label: server.name + ' · ' + tool.name,
       description: tool.description || tool.name,
       parameters: tool.inputSchema ?? { type: 'object', properties: {} },
-      // 只在应用里读、留记录，不碰工作区：不用每次问（同别的引擎的 allowTools）
-      approval: 'read',
+      // 只在应用里读、留记录，不碰工作区：不用每次问（同别的引擎的 allowTools）；派活（send_thread，D385）照常问
+      approval: tool.name === 'send_thread' ? 'write' : 'read',
       loadMode: 'essential',
       async execute(_id, params, signal, _onUpdate, ctx) {
         if (PARENT_ONLY.has(name) && ctx?.agent?.kind === 'sub')

@@ -255,6 +255,7 @@ const demoLocal = (): EngineLocalConfig => ({
   rememberChoices: false,
   peerMessages: false,
   peekSessions: 'off',
+  peerSend: false,
   subagentModel: null,
   subagentEffort: null,
   inputPrediction: 'off',

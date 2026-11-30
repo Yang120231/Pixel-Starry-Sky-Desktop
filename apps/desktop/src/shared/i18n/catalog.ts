@@ -3903,12 +3903,24 @@ export const catalog = {
     en: 'View other sessions on this computer',
   },
   'settings.engines.EngineDetail.peekSessionsHint': {
-    zh: '开了以后 AI 多两个只读工具：list_threads 列出其他会话（标题、引擎、状态、最近活动），read_thread 读某个会话最近几轮。只能看、不能发消息；归档的和 SSH 机器上的不算。改了从下一条消息起生效。',
-    en: "When on, the AI gets two read-only tools: list_threads lists other sessions (title, engine, status, last activity) and read_thread reads a session's recent turns. View only, no messaging; archived and SSH sessions are excluded. Takes effect from the next message.",
+    zh: '开了以后 AI 多两个只读工具：list_threads 列出其他会话（标题、引擎、状态、最近活动），read_thread 读某个会话最近几轮。归档的和 SSH 机器上的不算。改了从下一条消息起生效。',
+    en: "When on, the AI gets two read-only tools: list_threads lists other sessions (title, engine, status, last activity) and read_thread reads a session's recent turns. Archived and SSH sessions are excluded. Takes effect from the next message.",
   },
   'settings.engines.EngineDetail.peekSessionsKeywords': {
     zh: '多会话 别的会话 其他会话 list_threads read_thread 只读 协作 threads',
     en: 'multiple sessions other sessions list_threads read_thread read-only collaboration threads',
+  },
+  'settings.engines.EngineDetail.peerSend': {
+    zh: '也允许派活给别的会话',
+    en: 'Also allow handing work to other sessions',
+  },
+  'settings.engines.EngineDetail.peerSendHint': {
+    zh: '开了以后 AI 多一个 send_thread，把任务交给上面范围里的另一个会话，调用前会先问你。只能交给开着「每次都问」或「计划」、不在频道里的会话；别的会话派来的那一轮里不能再派。',
+    en: 'When on, the AI gets send_thread to hand a task to another session in the range above; you are asked before each call. Only sessions in Ask or Plan mode that are not in a channel can receive it, and a turn started by another session cannot hand work on.',
+  },
+  'settings.engines.EngineDetail.peerSendKeywords': {
+    zh: '多会话 别的会话 派活 发消息 send_thread 会话互联 协作',
+    en: 'multiple sessions other sessions hand off send message send_thread session link collaboration',
   },
   'settings.engines.EngineDetail.peerMessagesKeywords': {
     zh: '多会话 跨会话 消息 sendmessage crosssessioninbound 收件 协作',

@@ -23,8 +23,12 @@ const ARCHIVED = id(4)
 const SSH = `ssh-abc~${id(5)}`
 const EMPTY = id(6)
 
-const config = (claude: PeekScope, codex: PeekScope = 'off'): EngineConfig =>
-  ({ claude: { peekSessions: claude }, codex: { peekSessions: codex }, pixel: { peekSessions: 'all' } }) as EngineConfig
+const config = (claude: PeekScope, codex: PeekScope = 'off', peerSend = false): EngineConfig =>
+  ({
+    claude: { peekSessions: claude, peerSend },
+    codex: { peekSessions: codex },
+    pixel: { peekSessions: 'all' },
+  }) as EngineConfig
 
 const record = (rid: string, extra: Partial<SessionRecord> = {}): SessionRecord =>
   ({
@@ -68,13 +72,20 @@ const itemsOf: Record<string, Item[]> = {
 
 let sessions: SessionSummary[] = []
 let engineConfig = config('project')
+const sent: Array<{ id: string; text: string; clientMessageId: string }> = []
+let members = new Set<string>()
 const ctx: ThreadsContext = {
   engine: {
     sessions: () => sessions,
     projects: () => projects,
     historyItems: async rid => itemsOf[rid] ?? [],
     engineConfig: () => engineConfig,
+    send: async (rid, input) => {
+      sent.push({ id: rid, ...input })
+      return { status: 'queued' }
+    },
   },
+  channels: { sessionMember: rid => (members.has(rid) ? {} : null) },
 }
 
 let server: ThreadsServer | null = null
@@ -275,5 +286,80 @@ describe('查看别的会话 MCP 服务', () => {
     } finally {
       ;(ctx as { engine: ThreadsContext['engine'] }).engine = saved
     }
+  })
+})
+
+describe('派活 send_thread（D385）', () => {
+  const peer = (patch: Partial<SessionRecord> = {}, queue?: SessionSummary['queue']): SessionSummary => ({
+    ...summary(record(SIBLING, { title: '后端接口', permissionMode: 'ask', ...patch })),
+    ...(queue ? { queue } : {}),
+  })
+  const setup = (target: SessionSummary = peer()) => {
+    sessions = [summary(record(ME, { title: '登录页重构' })), target]
+    engineConfig = config('project', 'off', true)
+    sent.length = 0
+    members = new Set()
+    delete itemsOf[ME]
+  }
+
+  it('开关关着时没有这个工具、调了也拒绝；开着时有，不是只读', async () => {
+    setup()
+    engineConfig = config('project')
+    const off = await connect()
+    expect((await off.listTools()).tools.map(t => t.name)).not.toContain('send_thread')
+    expect(await call(off, 'send_thread', { id: SIBLING, text: '加个接口' })).toMatchObject({ isError: true })
+    engineConfig = config('project', 'off', true)
+    const tool = (await off.listTools()).tools.find(t => t.name === 'send_thread')
+    expect(tool?.annotations?.readOnlyHint).toBe(false)
+    expect(sent).toEqual([])
+  })
+
+  it('交出去：带来源说明、id 用 link- 开头，回复写明之后用 read_thread', async () => {
+    setup()
+    const result = await call(await connect(), 'send_thread', { id: SIBLING, text: ' 加 POST /auth/remember ' })
+    expect(result.isError).toBe(false)
+    expect(result.text).toContain('已交给「后端接口」')
+    expect(sent).toHaveLength(1)
+    expect(sent[0].id).toBe(SIBLING)
+    expect(sent[0].text).toBe('〔由会话「登录页重构」派来，按本会话的规则和权限执行〕\n\n加 POST /auth/remember')
+    expect(sent[0].clientMessageId).toMatch(/^link-/)
+  })
+
+  it.each([
+    ['目标开着自动放行', () => setup(peer({ permissionMode: 'full' })), '自动放行'],
+    ['目标排队暂停着', () => setup(peer({}, { queued: 1, failed: 0, paused: true })), '排队暂停'],
+    ['目标有失败的消息', () => setup(peer({}, { queued: 0, failed: 1, paused: false })), '排队暂停'],
+    ['目标是频道成员', () => (setup(), members.add(SIBLING)), '频道成员'],
+    ['自己在频道里干活', () => (setup(), members.add(ME)), '你在频道里'],
+    ['目标引擎收不了', () => setup(peer({ engine: 'pixel' })), '引擎不能接收'],
+    ['看不到（别的项目）', () => setup(peer({ projectId: 'p2' })), '派不了会话'],
+  ])('拒绝：%s', async (_name, arrange, message) => {
+    arrange()
+    const result = await call(await connect(), 'send_thread', { id: SIBLING, text: '加个接口' })
+    expect(result).toMatchObject({ isError: true })
+    expect(result.text).toContain(message)
+    expect(sent).toEqual([])
+  })
+
+  it('内容为空、斜杠命令、太长都拒绝', async () => {
+    setup()
+    const client = await connect()
+    for (const text of ['  ', '/compact', 'x'.repeat(8001)])
+      expect(await call(client, 'send_thread', { id: SIBLING, text })).toMatchObject({ isError: true })
+    expect(sent).toEqual([])
+  })
+
+  it('只允许一跳：这一轮是别的会话派来的（含重连生成的 id）就不能再派，中途补充不算新的一轮', async () => {
+    setup()
+    const client = await connect()
+    itemsOf[ME] = [
+      { ...user('派来的任务'), id: 'link-abc-reconnect-1' },
+      { ...user('补一句'), mode: 'guidance' } as Item,
+    ]
+    const result = await call(client, 'send_thread', { id: SIBLING, text: '加个接口' })
+    expect(result.text).toContain('不能再派')
+    itemsOf[ME].push(user('我自己说的新一轮'))
+    expect((await call(client, 'send_thread', { id: SIBLING, text: '加个接口' })).isError).toBe(false)
+    delete itemsOf[ME]
   })
 })

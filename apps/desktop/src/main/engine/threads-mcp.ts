@@ -1,5 +1,6 @@
-// 查看别的会话 MCP 服务（只读，docs/ui/import-collab.md 第 5 项③）：让 AI 看本机其他会话在做什么、读它们最近几轮。
-// 工具名照 Codex 官方桌面版（list_threads / read_thread）；不给发消息的工具，要别的会话一起干活时建议用户把会话加入同一个频道。
+// 查看别的会话 MCP 服务（docs/ui/import-collab.md 第 5 项③）：让 AI 看本机其他会话在做什么、读它们最近几轮。
+// 工具名照 Codex 官方桌面版（list_threads / read_thread）；引擎设置开了「也允许派活」时多一个 send_thread（D385，
+// 只派给每次都问 / 计划、不在频道里的会话，派来的那一轮不能再派），不需要免批准。
 // 范围是调用方会话所用引擎的设置（设置 › 本机引擎 › 查看本机其他会话：关闭 / 同一个项目 / 本机所有），每次调用按当时的设置判断；
 // 自己、归档的、SSH 机器上的会话不算。HTTP 部分在 local-mcp.ts，令牌决定调用方是哪个会话。
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
@@ -16,6 +17,7 @@ import {
   type SessionState,
   type SessionSummary,
 } from '@pixelsky/protocol'
+import { randomUUID } from 'node:crypto'
 import { machineOf } from '../machines/identity'
 import { READ_ONLY, integer, localMcpHttp, toolText as text, type LocalMcpEntry, type ToolArgs } from './local-mcp'
 
@@ -35,7 +37,10 @@ export interface ThreadsContext {
     projects(): ProjectRecord[]
     historyItems(id: string): Promise<readonly Item[]>
     engineConfig(): EngineConfig
+    send(id: string, input: { text: string; clientMessageId: string }): Promise<{ status: string }>
   } | null
+  /** 频道成员会话（频道派活的限制不外溢到会话互派） */
+  channels?: { sessionMember(id: string): unknown } | null
 }
 
 export interface ThreadsServer {
@@ -82,9 +87,39 @@ const TOOLS = [
   },
 ].map(tool => ({ ...tool, annotations: { title: tool.name, ...READ_ONLY } }))
 
+/** 只读的两个工具：免批准名单只放它们（extensions/ipc.ts），send_thread 照常问 */
+export const THREADS_READ_TOOLS = ['list_threads', 'read_thread']
+
+/** 派活的会话 id 前缀：派来的那一轮（含重连、重试生成的 id）里不能再派 */
+export const LINK_PREFIX = 'link-'
+export const SEND_MAX = 8000
+/** 能收派活的引擎（和能查看的引擎一样） */
+const SEND_ENGINES = new Set(['claude', 'codex', 'antigravity', 'omp'])
+
+/** 调用方所用引擎开了「也允许派活」（查看也得开着） */
+export function sendAllowed(record: SessionRecord, config: EngineConfig | null | undefined): boolean {
+  return threadsScope(record, config) !== 'off' && !!config?.[record.engine as 'claude']?.peerSend
+}
+
+const SEND_TOOL = {
+  name: 'send_thread',
+  description:
+    '把一项任务交给本机另一个像素星空会话（id 来自 list_threads），进它的排队，按它自己的规则和权限执行；之后用 read_thread 看结果。' +
+    '只能交给开着「每次都问」或「计划」、不在频道里、排队正常的会话；别的会话派给你的这一轮里不能再派。不能发斜杠命令。',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      id: { type: 'string', minLength: 1, description: '会话 id（list_threads 给出的）' },
+      text: { type: 'string', minLength: 1, maxLength: SEND_MAX, description: '交给它的任务，写清楚要做什么' },
+    },
+    required: ['id', 'text'],
+  },
+  annotations: { title: 'send_thread', readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+}
+
 const INSTRUCTIONS =
-  '只读地查看本机其他像素星空会话：list_threads 列出会话，read_thread 读某个会话最近几轮。只能看，不能给别的会话发消息或让它做事；' +
-  '需要别的会话配合时，告诉用户可以把这几个会话加入同一个频道（侧栏会话右键「加入频道…」），在频道里用 @ 派活。'
+  '查看本机其他像素星空会话：list_threads 列出会话，read_thread 读某个会话最近几轮；用户开了派活时还有 send_thread 把任务交给另一个会话。' +
+  '没有 send_thread 或派不了时，告诉用户可以把这几个会话加入同一个频道（侧栏会话右键「加入频道…」），在频道里用 @ 派活。'
 
 const STATE: Record<SessionState, string> = {
   idle: '空闲',
@@ -163,7 +198,7 @@ function listThreads(engine: Engine, caller: Caller, args: ToolArgs, now: number
   return [
     `${range}里${q ? `标题包含「${query.trim()}」的` : ''}其他会话共 ${all.length} 个，按最近活动排序${all.length > shown.length ? `，列出前 ${shown.length} 个` : ''}：`,
     ...shown.map(s => summaryLine(s, projects, now)),
-    `用 read_thread(id) 读某个会话最近几轮。只能看，不能给它发消息；要它配合时，建议用户把会话加入同一个频道。`,
+    `用 read_thread(id) 读某个会话最近几轮。`,
   ].join('\n')
 }
 
@@ -198,13 +233,51 @@ async function readThread(engine: Engine, caller: Caller, args: ToolArgs, now: n
   return [`${head}共 ${turns.length} 轮（#${first}–#${last}）。${earlier}`, body].join('\n\n')
 }
 
+/** 派活（D385）：不能派时抛出写明原因的错误 */
+async function sendThread(ctx: ThreadsContext, engine: Engine, caller: Caller, args: ToolArgs): Promise<string> {
+  if (typeof args.id !== 'string' || !args.id.trim()) throw new Error('缺少参数 id（字符串）')
+  if (typeof args.text !== 'string' || !args.text.trim()) throw new Error('缺少参数 text（要交给它的任务）')
+  const text = args.text.trim()
+  if (text.length > SEND_MAX) throw new Error(`text 太长（最多 ${SEND_MAX} 字）`)
+  if (text.startsWith('/')) throw new Error('不能给别的会话发斜杠命令。')
+  const id = args.id.trim()
+  if (id === caller.record.id) throw new Error('这是你自己所在的会话。')
+  const target = visible(engine, caller).find(s => s.record.id === id)
+  if (!target) throw new Error(`派不了会话 ${id}：不存在、已归档，或不在用户允许的范围里。先用 list_threads 看有哪些。`)
+  const r = target.record
+  const name = `「${r.title || '（无标题）'}」`
+  if (ctx.channels?.sessionMember(caller.record.id)) throw new Error('你在频道里干活，不能派活给频道外的会话。')
+  if (ctx.channels?.sessionMember(r.id)) throw new Error(`${name}是频道成员，要派活请在频道里 @ 它。`)
+  if (!SEND_ENGINES.has(r.engine)) throw new Error(`${name}用的引擎不能接收派活。`)
+  if (r.permissionMode !== 'ask' && r.permissionMode !== 'plan')
+    throw new Error(
+      `${name}开着自动放行，派过去会不经确认直接执行，所以不能派。请用户自己去那个会话里说，或把它改成「每次都问」。`,
+    )
+  const q = target.queue
+  if (q?.paused || q?.failed || q?.limitAt)
+    throw new Error(`${name}的排队暂停着、有失败的消息或在等限流恢复，请用户先去处理。`)
+  // 一跳：调用方这一轮是别的会话派来的（最近一条不是中途补充的用户消息 id 带前缀），不能再派
+  const items = await engine.historyItems(caller.record.id)
+  const last = items.findLast(i => i.kind === 'user' && i.mode !== 'guidance')
+  if (last?.id.startsWith(LINK_PREFIX)) throw new Error('这一轮是别的会话派给你的，不能再派给别的会话；做完回复就好。')
+  const from = caller.record.title || '（无标题）'
+  const receipt = await engine.send(r.id, {
+    text: `〔由会话「${from}」派来，按本会话的规则和权限执行〕\n\n${text}`,
+    clientMessageId: LINK_PREFIX + randomUUID(),
+  })
+  return `已交给${name}（${receipt.status === 'queued' ? '排在它的队列里' : '已开始'}）。之后用 read_thread(id="${r.id}") 看它的回复。`
+}
+
 /** 给调用方会话建 MCP 服务器：每次调用按当时的设置和会话列表判断 */
 function mcpServer(ctx: ThreadsContext, sessionId: string, now: () => number): Server {
   const server = new Server(
     { name: THREADS_SERVER_NAME, version: '1.0.0' },
     { capabilities: { tools: {} }, instructions: INSTRUCTIONS },
   )
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }))
+  server.setRequestHandler(ListToolsRequestSchema, async () => {
+    const record = ctx.engine?.sessions().find(s => s.record.id === sessionId)?.record
+    return { tools: record && sendAllowed(record, ctx.engine?.engineConfig()) ? [...TOOLS, SEND_TOOL] : TOOLS }
+  })
   server.setRequestHandler(CallToolRequestSchema, async request => {
     try {
       const engine = ctx.engine
@@ -217,6 +290,10 @@ function mcpServer(ctx: ThreadsContext, sessionId: string, now: () => number): S
       const args = (request.params.arguments ?? {}) as ToolArgs
       if (request.params.name === 'list_threads') return text(listThreads(engine, caller, args, now()))
       if (request.params.name === 'read_thread') return text(await readThread(engine, caller, args, now()))
+      if (request.params.name === SEND_TOOL.name) {
+        if (!sendAllowed(record, engine.engineConfig())) return text('用户没有开「也允许派活给别的会话」。', true)
+        return text(await sendThread(ctx, engine, caller, args))
+      }
       return text(`没有这个工具：${request.params.name}`, true)
     } catch (error) {
       return text(error instanceof Error ? error.message : String(error), true)

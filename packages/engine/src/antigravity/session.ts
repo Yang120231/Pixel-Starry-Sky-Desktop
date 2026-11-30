@@ -378,7 +378,8 @@ export class AntigravitySession implements EngineSession {
     const owner = (this.ctx.extensions?.acpMcp ?? [])
       .filter(s => name.startsWith(`mcp_${s.name}_`))
       .sort((a, b) => b.name.length - a.name.length)[0]
-    if (owner?.own) {
+    // 应用自己的派活工具（pixelsky_threads 的 send_thread，D385）照常问
+    if (owner?.own && name !== 'mcp_pixelsky_threads_send_thread') {
       const allow = (Array.isArray(params.options) ? params.options : []).map(obj).find(o => o.kind === 'allow_once')
       if (allow) return Promise.resolve({ outcome: { outcome: 'selected', optionId: str(allow.optionId) } })
     }
