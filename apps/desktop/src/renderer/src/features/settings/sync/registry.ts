@@ -71,6 +71,8 @@ let held: StorageEvent[] | null = null
  * 配色、强调色、自定义主题一次换好，不会一项一项地闪
  */
 export async function holdStorageEvents<T>(fn: () => Promise<T>): Promise<T> {
+  // 已经在攒了（同步写回时点了「撤销」）：并进外层这一轮一起发，不然外层发完置空、这一轮收尾时拿到 null
+  if (held) return fn()
   held = []
   try {
     return await fn()
