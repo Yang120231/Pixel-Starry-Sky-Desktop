@@ -74,9 +74,11 @@ import {
   nearBottom,
   scrollUpKey,
   scrolledUp,
+  STICK_PX,
   type ScrollPos,
 } from './scrollFollow'
-import { glideToEnd } from './glide'
+import { glideToEnd, type GlideEnd } from './glide'
+import { useEnterNewItems } from './enterMotion'
 import { motionEnabled } from '@/features/panes/motion'
 import {
   changesHeight,
@@ -401,6 +403,8 @@ export function LiveTranscript({
   const highlight = useItemLocation(snapshot?.record.id ?? null, scroller, !!snapshot, detachForSearch)
   const running = !!snapshot && snapshot.state !== 'idle'
   const items = snapshot?.items ?? []
+  // 新出现的条目淡入（docs/ui/motion-v2.md §2）
+  useEnterNewItems(stream, snapshot ? snapshot.items : null, snapshot?.record.id ?? null)
   // 轮次跳转条（docs/ui/turn-rail.md）
   const showTurns = useTurnRailOn()
   const sessionId = snapshot?.record.id ?? null
@@ -624,7 +628,9 @@ export function LiveTranscript({
   useLayoutEffect(() => {
     const el = scroller.current
     // 「回到最新」滑动期间不在这里直接贴到底：那会把滑动变成一步到位，glide 还会把它当外部写入；让 glide 每帧追
-    if (el && stick.current && !jumping.current) el.scrollTop = el.scrollHeight
+    if (el && stick.current && !jumping.current) followToEnd(el)
+    // followToEnd 只读 ref、调 setState，每次渲染新建也不影响
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [blocks, entries, showLive, starting.length])
 
   // 显示更早的一批：补出来的内容在上面，屏幕上正在看的位置不动。
@@ -810,7 +816,7 @@ export function LiveTranscript({
         performance.now(),
       )
       if (next.follow) {
-        el.scrollTop = el.scrollHeight
+        followToEnd(el)
         return
       }
       // 列宽变了、文字重新折行（调整窗口或分屏宽度）：改 max-width、margin 时浏览器不做滚动锚定，往上翻着看的按记下的锚点放回原位。
@@ -823,7 +829,45 @@ export function LiveTranscript({
     observer.observe(content)
     observer.observe(el)
     return () => observer.disconnect()
+    // followToEnd 只读 ref、调 setState，用第一次渲染的那个就行
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  /** 滑动结束：「回到最新」和输出时的跟随共用 */
+  function glideEnded(el: HTMLDivElement, reason: GlideEnd): void {
+    glide.current = null
+    jumping.current = false
+    // 被打断：位置交给用户，按实际位置重算贴底和按钮（不然预先置的 stick 会让下一段流式内容又拽回底部）
+    if (reason !== 'done') {
+      const next = afterGlideCancel(el, stick.current, detached.current, released.current)
+      stick.current = next.stick
+      setAway(next.away)
+      if (!next.away) setUnseen(false)
+      return
+    }
+    // 滑动期间又来了内容：补到真正的底部
+    if (stick.current) el.scrollTop = el.scrollHeight
+    const near = nearBottom(el)
+    setAway(!near)
+    if (near) setUnseen(false)
+  }
+
+  /**
+   * 输出时跟到底（docs/ui/motion-v2.md §4）：差得不多时用和「回到最新」同一个缓动追上去，不一下跳到底。
+   * 动画关了、窗口在后台、差得多（到了贴底阈值 STICK_PX：一次来一大段、刚打开）、或只差一点点：直接贴底。
+   * 只在贴底范围里滑：滑动中被点按、按键打断时按位置重算贴底，还在范围里就不会因此松开（以前点一下不影响跟随）。已经在滑就让它每帧追
+   */
+  function followToEnd(el: HTMLDivElement): void {
+    if (jumping.current) return
+    const gap = el.scrollHeight - el.clientHeight - el.scrollTop
+    if (gap <= 2 || gap >= STICK_PX || document.hidden || !motionEnabled()) {
+      el.scrollTop = el.scrollHeight
+      return
+    }
+    jumping.current = true
+    const cancel = glideToEnd(el, { motion: true, onEnd: reason => glideEnded(el, reason) })
+    glide.current = jumping.current ? cancel : null
+  }
 
   const jumpToLatest = (): void => {
     const el = scroller.current
@@ -839,23 +883,7 @@ export function LiveTranscript({
     // jumping 在它的结束 / 打断回调里清掉（不等 scrollend，那个事件可能永远不来），glide 自带超时保险
     const cancel = glideToEnd(el, {
       motion: motionEnabled(),
-      onEnd: reason => {
-        glide.current = null
-        jumping.current = false
-        // 被打断：位置交给用户，按实际位置重算贴底和按钮（不然预先置的 stick 会让下一段流式内容又拽回底部）
-        if (reason !== 'done') {
-          const next = afterGlideCancel(el, stick.current, detached.current, released.current)
-          stick.current = next.stick
-          setAway(next.away)
-          if (!next.away) setUnseen(false)
-          return
-        }
-        // 滑动期间又来了内容：补到真正的底部
-        if (stick.current) el.scrollTop = el.scrollHeight
-        const near = nearBottom(el)
-        setAway(!near)
-        if (near) setUnseen(false)
-      },
+      onEnd: reason => glideEnded(el, reason),
     })
     // 动画关了时 onEnd 在 glideToEnd 里已同步调用过（jumping 已清），没有可取消的滑动
     glide.current = jumping.current ? cancel : null

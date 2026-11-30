@@ -1,10 +1,11 @@
 import { useI18n } from '@/i18n/I18nProvider'
-import { memo, useEffect, useLayoutEffect, useMemo, useReducer, useRef } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useReducer, useRef, type RefObject } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkBreaks from 'remark-breaks'
 import remarkCjkFriendly from 'remark-cjk-friendly'
 import remarkGfm from 'remark-gfm'
 import { cn } from '@/ui'
+import { enterIn, motionEnabled } from '@/ui/motion'
 import { CodeBlock } from '@/ui/code/CodeBlock'
 import { replaceCodexDirectives } from '@pixelsky/protocol'
 import { InlineCode, MarkdownLink, PathLinksContext, citationLink, keepLocalPaths } from './pathLinks'
@@ -197,16 +198,39 @@ function useThrottledBlocks(latest: StreamBlocks): StreamBlocks {
   return shown
 }
 
+/** 流式新到的一段淡入的时长（docs/ui/motion-v2.md §1） */
+const STREAM_FADE_MS = 280
+
+/**
+ * 流式新到的一段淡入（docs/ui/motion-v2.md §1）：每写完一块、下一块刚出现时，让它（容器里最后一个元素）淡入。
+ * 第一块不动（整条回复作为新条目已经淡入了，§2）；代码块、表格不动（等宽内容淡入发虚）
+ */
+function useStreamFade(box: RefObject<HTMLDivElement | null>, done: number, tailShown: boolean): void {
+  const faded = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    if (!tailShown) return
+    if (faded.current === null || faded.current === done) {
+      faded.current = done
+      return
+    }
+    faded.current = done
+    const el = box.current?.lastElementChild
+    if (!el || el.matches('pre, table') || el.querySelector('pre, table') || document.hidden || !motionEnabled()) return
+    if (typeof el.animate === 'function') enterIn(el, STREAM_FADE_MS, 0)
+  }, [box, done, tailShown])
+}
+
 /**
  * 流式输出：已写完的块各自 memo，只有尾巴随新文字重新解析；切块接着上次的位置扫，每次的开销和新增文字成正比。
  * 尾巴超长时只显示最后一段（整段每次都排版也会拖慢），完成后显示全文
  */
-function StreamingBody({ text }: { text: string }) {
+function StreamingBody({ text, box }: { text: string; box: RefObject<HTMLDivElement | null> }) {
   const splitter = useRef<ReturnType<typeof createStreamSplitter> | null>(null)
   splitter.current ??= createStreamSplitter()
   const split = splitter.current
   const latest = useMemo(() => split(text), [split, text])
   const { completed, tail } = useThrottledBlocks(latest)
+  useStreamFade(box, completed.length, tail.trim() !== '')
   return (
     <PathLinksContext.Provider value={null}>
       <StreamingContext.Provider value={true}>
@@ -251,10 +275,11 @@ export const Markdown = memo(function Markdown({
     () => (document ? [...(math?.rehype ?? []), rehypeSourceLines, rehypeHeadingIds] : math?.rehype),
     [math, document],
   )
+  const box = useRef<HTMLDivElement>(null)
   return (
-    <div className={cn(PROSE, className)}>
+    <div ref={box} className={cn(PROSE, className)}>
       {streaming ? (
-        <StreamingBody text={text} />
+        <StreamingBody text={text} box={box} />
       ) : (
         <ReactMarkdown
           remarkPlugins={remarkPlugins}

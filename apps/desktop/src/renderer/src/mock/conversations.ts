@@ -31,6 +31,7 @@ export const SHOWCASE_SESSIONS = [
   { id: 'demo-claude-running', title: '运行中：进度卡片、后台任务、重试' },
   { id: 'demo-claude-compacting', title: '运行中：压缩上下文（循环播放）' },
   { id: 'demo-claude-steps', title: '运行中：当前步骤（循环播放）' },
+  { id: 'demo-claude-streaming', title: '运行中：回复流式输出（循环播放）' },
   { id: 'demo-claude-changes-bar', title: '运行中：改动条（循环播放）' },
   { id: 'demo-claude-autofold', title: '自动收起：分步、旧轮次、压缩（循环播放）' },
   { id: 'demo-claude-compactions', title: '压缩上下文：各种结果' },
@@ -1535,6 +1536,55 @@ export function animateSteps(update: DemoUpdate): void {
   cycle()
 }
 
+// ---------- 运行中：回复流式输出（docs/ui/motion-v2.md §1、§4） ----------
+
+const STREAMING_ID = 'demo-claude-streaming'
+const STREAMING_TURN = 'sm-turn'
+const streamingStart: Item[] = [user('sm-u1', '设置文件的迁移是怎么做的？写详细点', 0, { turnId: STREAMING_TURN })]
+const STREAMING_REPLY = [
+  '先看现有的配置读取逻辑。`settings.json` 里有三代格式混着：',
+  '- 第一代：所有字段平铺在顶层\n- 第二代：按功能分组，但主题还在顶层\n- 第三代：全部分组，多了 `version` 字段',
+  '迁移分三步做。第一步，读到没有 `version` 的，按字段特征判断是第几代；第二步，逐代往上升，每一步只做一件事；第三步，写回之前先备份成 `settings.backup.json`。',
+  '写回用的是先写临时文件再改名，中途断电不会留下半个文件。遇到认不出的字段不丢，原样放进 `unknown` 分组。',
+  '```ts\nconst next = migrate(read(file))\nawait writeAtomic(file, next)\n```',
+  '测试补了空文件、只有第一代字段、第二代缺主题、第三代多了未知字段、备份文件已存在、磁盘写满这几种情况，全部通过。',
+  '迁移只在启动时跑一次，结果记在 `version` 里。回滚：把备份文件改回原名即可。',
+].join('\n\n')
+
+/** 开着这个会话时由 animateStreaming 一小段一小段地放出回复：看新到的一段淡入、对话平滑跟到底 */
+const streaming = snapshot(record(STREAMING_ID, { lastOutcome: 'completed', updatedAt: T0 }), streamingStart, {
+  state: 'running',
+  turnId: STREAMING_TURN,
+  execution: { model: 'claude-opus-5-5', effort: 'high', platform: null },
+})
+
+export function animateStreaming(update: DemoUpdate): void {
+  const reply = (n: number, status: 'running' | 'completed'): Item => ({
+    kind: 'assistant',
+    id: 'sm-a1',
+    text: STREAMING_REPLY.slice(0, n),
+    status,
+  })
+  const cycle = (): void => {
+    update(STREAMING_ID, () => streamingStart.map(it => (it.kind === 'user' ? { ...it, createdAt: Date.now() } : it)), {
+      state: 'running',
+    })
+    let n = 0
+    const tick = (): void => {
+      n = Math.min(STREAMING_REPLY.length, n + 6 + (n % 7))
+      const done = n >= STREAMING_REPLY.length
+      update(STREAMING_ID, items => [...items.filter(i => i.id !== 'sm-a1'), reply(n, done ? 'completed' : 'running')])
+      if (!done) window.setTimeout(tick, 90)
+      else {
+        update(STREAMING_ID, items => items, { state: 'idle' })
+        window.setTimeout(cycle, 6_000)
+      }
+    }
+    window.setTimeout(tick, 1_500)
+  }
+  cycle()
+}
+
 // ---------- 运行中：改动条（docs/ui/changes-bar.md） ----------
 
 export const CHANGES_BAR_ID = 'demo-claude-changes-bar'
@@ -2552,6 +2602,7 @@ export const showcaseSnapshots: Record<string, SessionSnapshot> = Object.fromEnt
     running,
     compacting,
     steps,
+    streaming,
     changesBar,
     autofold,
     compactions,

@@ -9,6 +9,7 @@ import {
   animateAutoFold,
   animateChangesBar,
   animateSteps,
+  animateStreaming,
   showcaseSnapshots,
   showcaseSubagentTranscript,
   showcaseTaskOutput,
@@ -127,6 +128,7 @@ export const demoSource: DemoSource = {
     animate: update => {
       animateCompaction(update)
       animateSteps(update)
+      animateStreaming(update)
       animateAutoFold(update)
       animateChangesBar(update)
     },

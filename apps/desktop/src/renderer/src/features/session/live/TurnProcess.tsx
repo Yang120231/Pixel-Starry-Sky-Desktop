@@ -9,6 +9,7 @@ import { ConnectorActivitySummary } from './ConnectorActivitySummary'
 import { connectorCallCount, connectorUsage } from './connectorActivity'
 import { REQUEST_MS, useExpandAny } from '@/features/search/expand'
 import { formatDuration } from './agentTrace'
+import { useExpandMotion } from '@/ui/useExpandMotion'
 import { planResult } from './progressData'
 import { planSections, type PlanSection } from './planStages'
 import { summarize, type ProcessSummary } from './turnFold'
@@ -77,13 +78,17 @@ function PlanStage({
   const coveredMcp = useMemo(() => connectorCallCount(connectors), [connectors])
   const summaryLine = summaryText(summary, stage.items.length, { coveredMcp })
   const open = toggled ?? (mode === 'detailed' || stage.active || summary.failed > 0 || summary.blocked > 0)
+  const expand = useExpandMotion<HTMLDivElement>(open)
   return (
     <div data-fold={open ? 'open' : 'closed'} data-fold-items={open ? undefined : ids.join(' ')} data-plan-stage>
       <button
         type="button"
         aria-expanded={open}
         title={stage.step}
-        onClick={() => setToggled(!open)}
+        onClick={() => {
+          if (!open) expand.capture()
+          setToggled(!open)
+        }}
         className="flex h-[30px] max-w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-list text-fg-muted hover:bg-hover hover:text-fg-secondary"
       >
         {stage.done ? (
@@ -129,7 +134,7 @@ function PlanStage({
         />
       </button>
       {open && (
-        <div data-process-rows className={ROWS}>
+        <div ref={expand.ref} data-process-rows className={ROWS}>
           {render(stage.items)}
         </div>
       )}
@@ -178,6 +183,7 @@ export function TurnProcess({
   const { mode } = useRowMode()
   const summary = useMemo(() => summarize(items), [items])
   const open = toggled ?? processOpenByDefault(items, mode)
+  const expand = useExpandMotion<HTMLDivElement>(open)
   // 对话内搜索的「展开」、全局搜索跳到里面的条目：执行块先展开，里面的条目自己再展开
   const ids = useMemo(() => items.map(i => i.id), [items])
   const requested = useExpandAny(ids)
@@ -220,7 +226,10 @@ export function TurnProcess({
         type="button"
         aria-expanded={open}
         title={tr(open ? 'session.process.collapse' : 'session.process.expand')}
-        onClick={() => onToggle(!open)}
+        onClick={() => {
+          if (!open) expand.capture()
+          onToggle(!open)
+        }}
         className="flex h-[30px] max-w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-list text-fg-muted hover:bg-hover hover:text-fg-secondary"
       >
         {/* 运行中也只是安静的标题：在做什么写在底部的状态行上（LiveStatusLine），这里不再重复、不再闪 */}
@@ -284,7 +293,7 @@ export function TurnProcess({
         </div>
       )}
       {open && sections ? (
-        <div className="mt-1">
+        <div ref={expand.ref} className="mt-1">
           {/* 分步时不画清单；展开了就画出来，全局搜索跳到清单这一条才找得到 */}
           <div data-process-rows className={ROWS}>
             {render(items.filter(i => i.kind === 'todo'))}
@@ -293,7 +302,7 @@ export function TurnProcess({
         </div>
       ) : (
         (open || tail.length > 0) && (
-          <div data-process-rows className={ROWS}>
+          <div ref={expand.ref} data-process-rows className={ROWS}>
             {render(open ? items : tail)}
           </div>
         )

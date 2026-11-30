@@ -1,22 +1,7 @@
-// 动画开关：跟随 设置 → 外观 → 动画（<html data-motion="on | system | off">，docs/ui/settings.md §3.1）
+// 窗格、标签用的动画；动画开关和通用动画在 ui/motion.ts，这里转出给原来的调用方
+import { EASE_OUT, motionEnabled } from '@/ui/motion'
 
-/** 现在要不要做动画 */
-export function motionEnabled(): boolean {
-  const mode = document.documentElement.dataset.motion ?? 'on'
-  if (mode === 'off') return false
-  if (mode === 'system') return !window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  return true
-}
-
-/** 读设计变量里的时长（如 --dur-expand: 240ms）；读不到用默认值 */
-export function cssDuration(name: '--dur-expand' | '--dur-collapse', fallback: number): number {
-  const raw = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
-  const n = parseFloat(raw)
-  if (!Number.isFinite(n)) return fallback
-  return raw.endsWith('ms') ? n : raw.endsWith('s') ? n * 1000 : n
-}
-
-export const EASE_OUT = 'cubic-bezier(0.21, 0.47, 0.32, 0.98)'
+export { cssDuration, EASE_OUT, enterIn, EXPAND_MAX_ROWS, expandFrom, motionEnabled } from '@/ui/motion'
 
 /**
  * FLIP 动画：元素从旧位置平滑移到新位置（只用 translate，内容不变形）。
@@ -76,8 +61,14 @@ export function settledResizeObserver(fn: () => void): { observe: (el: Element) 
   }
 }
 
-/** 淡入（切换标签时内容区用） */
-export function fadeIn(el: HTMLElement, duration = 140): void {
+/** 淡入（切换标签时内容区用）；rise：同时从下面上移这么多像素（docs/ui/motion-v2.md §6） */
+export function fadeIn(el: HTMLElement, duration = 140, rise = 0): void {
   if (!motionEnabled()) return
-  el.animate([{ opacity: 0 }, { opacity: 1 }], { duration, easing: 'ease-out' })
+  el.animate(
+    [
+      { opacity: 0, transform: rise ? `translateY(${rise}px)` : 'none' },
+      { opacity: 1, transform: 'none' },
+    ],
+    { duration, easing: rise ? EASE_OUT : 'ease-out' },
+  )
 }

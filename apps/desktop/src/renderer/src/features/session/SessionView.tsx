@@ -23,6 +23,7 @@ import { LiveTranscript } from './live/LiveTranscript'
 import { ApprovalStack } from './live/approvals/ApprovalStack'
 import { AsyncQuestionCard, saveDismissedAsyncQuestion, useDismissedAsyncQuestions } from './live/AsyncQuestionCard'
 import { NextStepCard } from './live/NextStepCard'
+import { Leaving } from '@/ui/Leaving'
 import { findActiveAsyncQuestion, findNextStep } from './live/asyncQuestionModel'
 import type { PlanActions } from './live/PlanReview'
 import { ApprovalWaitContext } from './live/approvals/focus'
@@ -790,28 +791,33 @@ function LiveSessionView({
                         planActions={planActions}
                       />
                     )}
-                    {activeAsyncQuestion && sessionId && !snapshot?.pending.length && (
-                      <AsyncQuestionCard
-                        key={activeAsyncQuestion.itemId}
-                        active={activeAsyncQuestion}
-                        bounds={mainRef}
-                        onSubmit={replyFromCard}
-                        onDismiss={itemId => {
-                          saveDismissedAsyncQuestion(sessionId, itemId)
-                        }}
-                        onEscape={() => focusComposer(composerDraftKey(draftKey, composer))}
-                      />
-                    )}
-                    {nextStep && !activeAsyncQuestion && sessionId && !snapshot?.pending.length && (
-                      <NextStepCard
-                        key={nextStep.itemId}
-                        active={nextStep}
-                        onSubmit={replyFromCard}
-                        onDismiss={itemId => {
-                          saveDismissedAsyncQuestion(sessionId, itemId)
-                        }}
-                      />
-                    )}
+                    <Leaving>
+                      {activeAsyncQuestion && sessionId && !snapshot?.pending.length && (
+                        <AsyncQuestionCard
+                          key={activeAsyncQuestion.itemId}
+                          active={activeAsyncQuestion}
+                          bounds={mainRef}
+                          onSubmit={replyFromCard}
+                          onDismiss={itemId => {
+                            saveDismissedAsyncQuestion(sessionId, itemId)
+                          }}
+                          onEscape={() => focusComposer(composerDraftKey(draftKey, composer))}
+                        />
+                      )}
+                    </Leaving>
+                    {/* 卡片离场（docs/ui/motion-v2.md §5） */}
+                    <Leaving>
+                      {nextStep && !activeAsyncQuestion && sessionId && !snapshot?.pending.length && (
+                        <NextStepCard
+                          key={nextStep.itemId}
+                          active={nextStep}
+                          onSubmit={replyFromCard}
+                          onDismiss={itemId => {
+                            saveDismissedAsyncQuestion(sessionId, itemId)
+                          }}
+                        />
+                      )}
+                    </Leaving>
                     {branch.undo && (
                       <RewindUndoBar done={branch.undo} onUndo={branch.undoRewind} onDismiss={branch.dismissUndo} />
                     )}

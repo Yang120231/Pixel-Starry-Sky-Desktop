@@ -22,6 +22,8 @@ const SEP = '\n'
 
 /** 卸载过内容的标签：再挂载时就算是当前标签也淡入一次 */
 const unloaded = new Set<string>()
+/** 应用启动后这么久之内挂载的标签不淡入（恢复上次的窗格、标签时一起挂载） */
+const BOOT_QUIET_MS = 1500
 
 interface Host {
   el: HTMLDivElement
@@ -163,7 +165,9 @@ const TabBody = memo(function TabBody({
   useLayoutEffect(() => {
     // 切到这个对话（含这次才挂载的）：量到画出来要多久，慢了记日志
     if (active && sessionId && (mounting.current || !wasActive.current)) noteSessionSwitch(sessionId, mounting.current)
-    if (active && !wasActive.current && ref.current) fadeIn(ref.current)
+    // 切到已开着的标签、或刚打开一个会话（侧栏点开、新建）都淡入；应用刚启动时挂载的不动（docs/ui/motion-v2.md §6）
+    const opened = mounting.current && performance.now() > BOOT_QUIET_MS
+    if (active && (!wasActive.current || opened) && ref.current) fadeIn(ref.current, 140, 4)
     wasActive.current = active
     mounting.current = false
     unloaded.delete(tab)
