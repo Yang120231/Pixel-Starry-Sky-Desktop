@@ -216,6 +216,14 @@ export const catalog = {
     zh: '代码',
     en: 'Code',
   },
+  'code.CodeBlock.run': {
+    zh: '在终端里运行（Shift：只填进去不回车）',
+    en: 'Run in terminal (Shift: paste without running)',
+  },
+  'code.CodeBlock.ran': {
+    zh: '已在终端里运行，再点一次重新运行',
+    en: 'Ran in terminal; click to run again',
+  },
   'code.CodeBlock.copyCode': {
     zh: '复制代码',
     en: 'Copy code',
@@ -3896,7 +3904,10 @@ export const catalog = {
     en: 'After each turn, Codex guesses what you will say next and shows it as gray text; press Tab to fill it in. It is never sent on its own. Each turn makes one extra request and uses quota. Only for your own ChatGPT login or API key; platform lines and custom APIs are not predicted.',
   },
   'settings.engines.EngineDetail.inputPredictionModel': { zh: '预测用的模型', en: 'Model for predictions' },
-  'settings.engines.EngineDetail.inputPredictionCheap': { zh: '便宜的模型（推荐）', en: 'A cheaper model (recommended)' },
+  'settings.engines.EngineDetail.inputPredictionCheap': {
+    zh: '便宜的模型（推荐）',
+    en: 'A cheaper model (recommended)',
+  },
   'settings.engines.EngineDetail.inputPredictionSame': { zh: '和会话相同', en: 'Same as the session' },
   'settings.engines.EngineDetail.peekSessions': {
     zh: '查看本机其他会话',

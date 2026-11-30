@@ -56,8 +56,8 @@ interface TerminalUi {
   showRight(id: string): void
   unsplit(): void
   setSplitRatio(ratio: number): void
-  /** 新建终端并运行一条项目脚本命令（标题用脚本名） */
-  runScript(name: string, command: string): Promise<void>
+  /** 新建终端并运行一条项目脚本命令（标题用脚本名）；enter 为 false 时只填进去不回车 */
+  runScript(name: string, command: string, enter?: boolean): Promise<void>
   /**
    * 跑「任务」视图里的任务（docs/ui/coding-tasks.md §3）：reuseId 还在就复用它（已退出的先重启），否则新建；
    * 标题改成任务名，选中并显示，命令后面接「跑完退出带退出码」的后缀。返回终端 id，失败 null。
@@ -411,7 +411,7 @@ export function TerminalProvider({ children }: { children: ReactNode }) {
     })
     requestAnimationFrame(() => screens.get(id)?.focus())
   }
-  const runScript = async (name: string, command: string): Promise<void> => {
+  const runScript = async (name: string, command: string, enter = true): Promise<void> => {
     const ref = defaultRef()
     if (!ref || creating.current) return
     creating.current = true
@@ -420,7 +420,7 @@ export function TerminalProvider({ children }: { children: ReactNode }) {
       const record = await terminalCreate(ref)
       select(record.id)
       await terminalRename(record.id, name).catch(() => undefined)
-      terminalRunWhenReady(record.id, command)
+      terminalRunWhenReady(record.id, command, undefined, command, enter)
     } catch (cause) {
       terminalError(cause)
     } finally {

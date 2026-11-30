@@ -76,7 +76,8 @@ import { machineOf } from '@/features/machines/store'
 import { isDemo, sessionDiff } from '@/data'
 import { demo } from '@/data/demo'
 import { cn, useToast } from '@/ui'
-import { ENGINES } from '@pixelsky/protocol'
+import { ENGINES, isChatProject } from '@pixelsky/protocol'
+import { RunCommandContext, type RunCommand } from '@/ui/code/runCommand'
 import {
   bridge,
   demoAnswer,
@@ -195,6 +196,23 @@ function LiveSessionView({
   // 界面 ⇄ 终端（TUI，docs/ui/tui-toggle.md）
   const tui = useTuiToggle(sessionId, mainRef)
   const terminalUi = useOptionalTerminalUi()
+  // 代码块的「在终端里运行」（docs/ui/code-run-button.md）：在当前工作区新开终端跑；「对话」没有工作目录，不给
+  const terminalRef = useRef(terminalUi)
+  terminalRef.current = terminalUi
+  const chatOnly = !!record && isChatProject(record.projectId)
+  const hasTerminal = !!terminalUi
+  const runCommand = useMemo<RunCommand | null>(
+    () =>
+      !hasTerminal || chatOnly
+        ? null
+        : async (command, enter) => {
+            const terminal = terminalRef.current
+            if (!terminal) return
+            await terminal.runScript(command.length > 40 ? command.slice(0, 39) + '…' : command, command, enter)
+            terminal.reveal(true)
+          },
+    [hasTerminal, chatOnly],
+  )
   const tuiMode = tui?.mode ?? 'ui'
   const tuiTerminal =
     tui?.terminalId && !isDemoTuiTerminal(tui.terminalId)
@@ -700,42 +718,46 @@ function LiveSessionView({
                       <CheckpointsContext.Provider value={checkpoints}>
                         <MessageActionsContext.Provider value={branch.messageActions}>
                           <ApprovalWaitContext.Provider value={approvalWait}>
-                            <LiveTranscript
-                              snapshot={snapshot}
-                              footer={
-                                // shortcut: 规格写在最后一轮的过程上方，这里放在对话末尾（离输入框近，不用改分块），有人觉得不明显再挪
-                                <>
-                                  {thinkingNote}
-                                  {inlinePlan && <InlinePlan plan={inlinePlan} working={fullProgress.working} />}
-                                  {/* 「下一步」框跟着对话走，在最后一轮的后面（docs/ui/next-step.md）；回答后收起（motion-v2.md §5） */}
-                                  <Leaving>
-                                    {nextStep && !activeAsyncQuestion && sessionId && !snapshot?.pending.length && (
-                                      <NextStepCard
-                                        key={nextStep.itemId}
-                                        active={nextStep}
-                                        onSubmit={replyFromCard}
-                                        onDismiss={itemId => saveDismissedAsyncQuestion(sessionId, itemId)}
-                                      />
-                                    )}
-                                  </Leaving>
-                                </>
-                              }
-                              divider={branchStart ? { beforeItemId: branchStart, node: <BranchStartDivider /> } : null}
-                              header={
-                                forkedFrom &&
-                                !record?.branch && (
-                                  <button
-                                    type="button"
-                                    data-forked-from
-                                    onClick={() => paneActions.open(forkedFrom.sessionId)}
-                                    className="conversation-message press inline-flex items-center gap-1.5 self-start rounded-md px-1.5 py-0.5 text-meta text-fg-muted hover:bg-hover hover:text-fg"
-                                  >
-                                    <GitBranch size={12} strokeWidth={1.75} />
-                                    {tr('fork.from', { title: forkedFrom.title })}
-                                  </button>
-                                )
-                              }
-                            />
+                            <RunCommandContext.Provider value={runCommand}>
+                              <LiveTranscript
+                                snapshot={snapshot}
+                                footer={
+                                  // shortcut: 规格写在最后一轮的过程上方，这里放在对话末尾（离输入框近，不用改分块），有人觉得不明显再挪
+                                  <>
+                                    {thinkingNote}
+                                    {inlinePlan && <InlinePlan plan={inlinePlan} working={fullProgress.working} />}
+                                    {/* 「下一步」框跟着对话走，在最后一轮的后面（docs/ui/next-step.md）；回答后收起（motion-v2.md §5） */}
+                                    <Leaving>
+                                      {nextStep && !activeAsyncQuestion && sessionId && !snapshot?.pending.length && (
+                                        <NextStepCard
+                                          key={nextStep.itemId}
+                                          active={nextStep}
+                                          onSubmit={replyFromCard}
+                                          onDismiss={itemId => saveDismissedAsyncQuestion(sessionId, itemId)}
+                                        />
+                                      )}
+                                    </Leaving>
+                                  </>
+                                }
+                                divider={
+                                  branchStart ? { beforeItemId: branchStart, node: <BranchStartDivider /> } : null
+                                }
+                                header={
+                                  forkedFrom &&
+                                  !record?.branch && (
+                                    <button
+                                      type="button"
+                                      data-forked-from
+                                      onClick={() => paneActions.open(forkedFrom.sessionId)}
+                                      className="conversation-message press inline-flex items-center gap-1.5 self-start rounded-md px-1.5 py-0.5 text-meta text-fg-muted hover:bg-hover hover:text-fg"
+                                    >
+                                      <GitBranch size={12} strokeWidth={1.75} />
+                                      {tr('fork.from', { title: forkedFrom.title })}
+                                    </button>
+                                  )
+                                }
+                              />
+                            </RunCommandContext.Provider>
                           </ApprovalWaitContext.Provider>
                         </MessageActionsContext.Provider>
                       </CheckpointsContext.Provider>

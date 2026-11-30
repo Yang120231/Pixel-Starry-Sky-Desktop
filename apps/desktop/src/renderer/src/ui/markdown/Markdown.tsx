@@ -1,5 +1,6 @@
 import { useI18n } from '@/i18n/I18nProvider'
-import { memo, useEffect, useLayoutEffect, useMemo, useReducer, useRef, type RefObject } from 'react'
+import { memo, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, type RefObject } from 'react'
+import { RunCommandContext, runnableCommand } from '@/ui/code/runCommand'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkBreaks from 'remark-breaks'
 import remarkCjkFriendly from 'remark-cjk-friendly'
@@ -80,7 +81,7 @@ const components: Components = {
       ) : lang === 'svg' && line === undefined ? (
         <SvgBlock code={code} />
       ) : (
-        <CodeBlock code={code} lang={lang} />
+        <ChatCodeBlock code={code} lang={lang} />
       )
     return line === undefined ? block : <div data-line={line}>{block}</div>
   },
@@ -164,6 +165,14 @@ export function remarkCjkStrong(this: { data(): object }): void {
     },
   }
   ext.text = { 42: attention, 95: attention }
+}
+
+/** 对话里的代码块：一行的 shell 命令带「在终端里运行」（docs/ui/code-run-button.md） */
+function ChatCodeBlock({ code, lang }: { code: string; lang: string | null }) {
+  const streaming = useContext(StreamingContext)
+  const onRun = useContext(RunCommandContext)
+  const command = onRun && !streaming ? runnableCommand(lang, code) : null
+  return <CodeBlock code={code} lang={lang} run={command && onRun ? { command, onRun } : undefined} />
 }
 
 /** 流式时不带公式和路径链接，插件固定不变 */

@@ -333,10 +333,17 @@ export async function terminalRestart(id: string, force = false): Promise<void> 
  * 只在用户点击时调用，命令不进任何保存的记录（D051：不自动重跑命令）。
  * onSent：命令写进终端之后调用（任务面板在这里记下「从这一刻起的提示符才算命令结束」）。
  * name：运行胶囊显示的命令（任务面板传不带退出后缀的原命令）。
+ * enter 为 false：只填进去不回车（代码块 Shift+点 ▶，docs/ui/code-run-button.md），不算一次运行
  */
-export function terminalRunWhenReady(id: string, command: string, onSent?: () => void, name = command): void {
+export function terminalRunWhenReady(
+  id: string,
+  command: string,
+  onSent?: () => void,
+  name = command,
+  enter = true,
+): void {
   if (isDemo) {
-    demoWrite(id, '\r\n$ ' + command + '\r\n')
+    demoWrite(id, enter ? '\r\n$ ' + command + '\r\n' : '\r\n$ ' + command)
     return
   }
   let sent = false
@@ -346,9 +353,9 @@ export function terminalRunWhenReady(id: string, command: string, onSent?: () =>
     readyWaiters.delete(id)
     const record = state.terminals.find(r => r.id === id)
     if (record && (record.status === 'running' || record.status === 'starting')) {
-      noteTerminalEnter(id, record.generation, name)
+      if (enter) noteTerminalEnter(id, record.generation, name)
       void window
-        .pixelsky!.terminal.write(id, record.generation, command + '\r')
+        .pixelsky!.terminal.write(id, record.generation, enter ? command + '\r' : command)
         .then(() => onSent?.())
         .catch(terminalError)
     }

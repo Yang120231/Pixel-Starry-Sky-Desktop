@@ -1,7 +1,8 @@
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../i18n/core'
 import { memo, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { ChevronDown, ChevronUp } from 'lucide-react'
+import { Check, ChevronDown, ChevronUp, LoaderCircle, Play } from 'lucide-react'
+import type { RunCommand } from './runCommand'
 import { CopyButton, cn } from '@/ui'
 import { MAX_LENGTH, highlight, languageLabel, resolveLanguage } from './highlight'
 
@@ -40,6 +41,7 @@ export const CodeBlock = memo(function CodeBlock({
   tools,
   notice,
   view,
+  run,
 }: {
   code: string
   /** 代码块标注的语言（```ts 里的 ts）；没有标注时为 null */
@@ -51,6 +53,8 @@ export const CodeBlock = memo(function CodeBlock({
   notice?: ReactNode
   /** 替换代码区的内容（Mermaid 的图）；复制仍复制源码，不折叠 */
   view?: ReactNode
+  /** 一行的 shell 命令：标题栏多一个「在终端里运行」（docs/ui/code-run-button.md） */
+  run?: { command: string; onRun: RunCommand }
 }) {
   useI18n()
   // Markdown 解析出来的代码末尾常带一个换行，去掉免得多出一行空白
@@ -93,7 +97,8 @@ export const CodeBlock = memo(function CodeBlock({
         <span className="truncate text-meta text-fg-muted">{label}</span>
         <div className="flex items-center gap-1">
           {tools}
-          <CopyButton text={text} label={tr('code.CodeBlock.copyCode')} />
+          {run && <RunButton command={run.command} onRun={run.onRun} />}
+          <CopyButton text={text} label={tr('code.CodeBlock.copyCode')} iconOnly />
         </div>
       </div>
       {notice}
@@ -127,3 +132,41 @@ export const CodeBlock = memo(function CodeBlock({
     </div>
   )
 })
+
+/**
+ * 「在终端里运行」：点了在会话的工作目录新开一个终端跑这条命令，Shift+点只填进去不回车。
+ * 等终端建好时转圈，写进去后绿色的勾停 2.5 秒再回到 ▶（随时能再跑一次）。只在用户点的时候跑，命令不进任何记录
+ */
+function RunButton({ command, onRun }: { command: string; onRun: RunCommand }) {
+  useI18n()
+  const [state, setState] = useState<'idle' | 'wait' | 'ok'>('idle')
+  useEffect(() => {
+    if (state !== 'ok') return
+    const t = setTimeout(() => setState('idle'), 2500)
+    return () => clearTimeout(t)
+  }, [state])
+  const Icon = state === 'ok' ? Check : state === 'wait' ? LoaderCircle : Play
+  const label = tr(state === 'ok' ? 'code.CodeBlock.ran' : 'code.CodeBlock.run')
+  return (
+    <button
+      type="button"
+      data-code-run=""
+      aria-label={label}
+      title={label}
+      disabled={state === 'wait'}
+      onClick={e => {
+        setState('wait')
+        onRun(command, !e.shiftKey).then(
+          () => setState('ok'),
+          () => setState('idle'),
+        )
+      }}
+      className={cn(
+        'press no-drag inline-flex size-6 items-center justify-center rounded-md hover:bg-hover',
+        state === 'ok' ? 'text-success' : 'text-fg-muted hover:text-fg',
+      )}
+    >
+      <Icon size={13} strokeWidth={1.5} className={state === 'wait' ? 'animate-spin' : undefined} />
+    </button>
+  )
+}
