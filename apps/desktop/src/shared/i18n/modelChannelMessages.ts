@@ -303,6 +303,11 @@ export const modelChannelMessages = {
   'modelChannels.menu.refresh': { zh: '刷新模型和线路', en: 'Refresh models and routes' },
   'modelChannels.menu.manage': { zh: '管理模型…', en: 'Manage models…' },
   'modelChannels.menu.hiddenCount': { zh: '（已隐藏 {p0} 个）', en: '({p0} hidden)' },
+  // 执行者都用不了的行收到最后、折成一行（docs/ui/upstream-429.md §3）
+  'modelChannels.menu.unavailableFold': {
+    zh: '现在用不了的 {p0} 个（{p1} 不可用）',
+    en: '{p0} unavailable right now ({p1} unavailable)',
+  },
   'modelChannels.menu.usable': { zh: '{p0} 个可用', en: '{p0} available' },
   'modelChannels.menu.apiKey': { zh: 'API Key', en: 'API key' },
   'modelChannels.tab.platform': { zh: '平台', en: 'PixelSky' },

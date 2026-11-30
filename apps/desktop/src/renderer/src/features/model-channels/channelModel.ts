@@ -247,6 +247,18 @@ export interface ChannelRow {
   disabled: 'no-executor' | null
 }
 
+/**
+ * 执行者都用不了的行（Antigravity 没装时那组的生图模型之类）收到最后，菜单里折成一行；选着的照常排在前面。
+ * missing 是这些行缺的执行者（各自默认的那个），折叠行写「X 不可用」（docs/ui/upstream-429.md §3）
+ */
+export function splitUnavailable(rows: ChannelRow[]): { usable: ChannelRow[]; off: ChannelRow[]; missing: EngineId[] } {
+  const usable: ChannelRow[] = []
+  const off: ChannelRow[] = []
+  for (const row of rows) (row.disabled === 'no-executor' && !row.selected ? off : usable).push(row)
+  const missing = [...new Set(off.flatMap(row => row.candidates.slice(0, 1)))]
+  return { usable, off, missing }
+}
+
 export interface ChannelGroupView {
   channel: ChannelId
   state: ChannelState

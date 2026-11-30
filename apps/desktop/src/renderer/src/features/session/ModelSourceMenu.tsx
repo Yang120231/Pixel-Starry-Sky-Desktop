@@ -48,6 +48,7 @@ import {
   buildChannelMenu,
   isAuthChannel,
   sameTarget,
+  splitUnavailable,
   type AuthChannel,
   type ChannelChoice,
   type ChannelGroupView,
@@ -167,6 +168,8 @@ export function ModelSourceMenu({
   /** 看的哪个通道；null 是刚打开，按当前通道定 */
   const [view, setView] = useState<View | null>(null)
   const [query, setQuery] = useState('')
+  /** 折起来的「现在用不了的 N 个」展开了没有 */
+  const [showOff, setShowOff] = useState(false)
   /** 键盘 ↑/↓ 停在第几个能选的行；-1 是没停 */
   const [active, setActive] = useState(-1)
   /** 开着「谁来执行」下拉的那一行 */
@@ -700,6 +703,7 @@ export function ModelSourceMenu({
         </div>
       )
     }
+    const split = splitUnavailable(g.rows)
     // 会话里的完整模型名（比如从平台切回来的 claude-opus-5-5）不在别名表里时也显示出来
     const extraSelf =
       isAuthChannel(c) && live.channel === c && live.model && !g.rows.some(r => r.target.model === live.model)
@@ -718,7 +722,26 @@ export function ModelSourceMenu({
         {c === 'platform' && g.rows.length === 0 && (
           <p className="px-2 py-1.5 text-meta text-fg-faint">{tr('session.ModelSourceMenu.allModelsAreHidden')}</p>
         )}
-        {g.rows.map(row => renderRow(g, row))}
+        {split.usable.map(row => renderRow(g, row))}
+        {split.off.length > 0 && (
+          <button
+            type="button"
+            data-unavailable-fold={showOff ? 'open' : 'closed'}
+            aria-expanded={showOff}
+            onClick={() => setShowOff(v => !v)}
+            className="flex h-[30px] w-full items-center gap-1 rounded-md pr-2 pl-2 text-left text-meta text-fg-muted hover:bg-hover hover:text-fg"
+          >
+            <ChevronRight
+              size={13}
+              className={cn('shrink-0 transition-transform duration-(--dur-fast)', showOff && 'rotate-90')}
+            />
+            {tr('modelChannels.menu.unavailableFold', {
+              p0: split.off.length,
+              p1: split.missing.map(executorName).join(' / '),
+            })}
+          </button>
+        )}
+        {showOff && split.off.map(row => renderRow(g, row))}
         {extraSelf && <ModelRow selected mono title={extraSelf} desc={tr('session.ModelSourceMenu.modelUsedByThis')} />}
         {c === 'platform' && (
           <button
@@ -836,7 +859,10 @@ export function ModelSourceMenu({
   }
   const listPx =
     listRows(channels, g => {
-      const guideLines = g.rows.reduce((count, row) => {
+      // 用不了的行折起来时只算「现在用不了的 N 个」那一行，展开时多算这一行（docs/ui/upstream-429.md §3）
+      const { usable, off } = splitUnavailable(g.rows)
+      const folded = off.length === 0 ? 0 : showOff ? 1 : 1 - off.length
+      const guideLines = (showOff ? g.rows : usable).reduce((count, row) => {
         const provider = g.channel === 'custom' ? providerOf(row) : undefined
         if (provider && provider.models.length > 1) return count
         const info = rowGuideInfo(
@@ -854,7 +880,7 @@ export function ModelSourceMenu({
               0,
             )
           : 0
-      return extraRows(g) + (guideLines + expandedLines) * (MODEL_DETAIL_LINE_PX / MENU_ROW)
+      return extraRows(g) + folded + (guideLines + expandedLines) * (MODEL_DETAIL_LINE_PX / MENU_ROW)
     }) *
       MENU_ROW +
     4

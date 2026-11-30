@@ -94,6 +94,17 @@ export const errorMessages = {
     en: 'This session is open in the terminal or another program, so it can’t be written to directly',
   },
   // 队列调序时被挪的消息或锚点已不在队里（docs/ui/message-queue.md）
+  // 上游 429 让这一轮停下（docs/ui/upstream-429.md §2）
+  'rateLimit.text': {
+    zh: '{p0}限流了，这一轮停在这里：它一直回「请求太多」（429）。常见原因：这把 Key 同时能跑的请求有上限，主对话和子智能体一起发超了；或者每分钟的请求数、额度用到了头。等一会再继续，或换一条线路。',
+    en: '{p0} is rate-limiting, so this turn stopped: it kept answering "Too Many Requests" (429). Usually the key allows only so many requests at once and the main chat plus sub-agents went over, or the per-minute requests or quota ran out. Wait a moment and continue, or switch routes.',
+  },
+  'rateLimit.provider': { zh: '接口「{p0}」', en: 'The endpoint "{p0}"' },
+  'rateLimit.customApi': { zh: '自定义接口', en: 'The custom endpoint' },
+  'rateLimit.platform': { zh: '像素星空平台的这条线路', en: 'This PixelSky platform route' },
+  'rateLimit.self': { zh: '上游服务', en: 'The upstream service' },
+  'rateLimit.waitRetry': { zh: '等 1 分钟后继续', en: 'Continue in 1 minute' },
+  'rateLimit.waiting': { zh: '{p0} 秒后继续 · 取消', en: 'Continuing in {p0}s · Cancel' },
   'errors.queue.changed': {
     zh: '队列已变化，排序未保存',
     en: 'The queue changed, so the new order wasn’t saved',

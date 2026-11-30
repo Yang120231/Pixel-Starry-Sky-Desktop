@@ -60,7 +60,8 @@ import { DismissedNote, LimitResumedLine, ReconnectLine } from './ReconnectRows'
 import { NoticeActions } from './NoticeActions'
 import { AssistantMessageActions, UserMessageActions } from './MessageActions'
 import { TurnCommentButton, TurnCommentList, TurnCommentsContext } from '../TurnCommentCards'
-import { platformNoticeText } from './errorKind'
+import { isRateLimited, platformNoticeText, rateLimitNotice, rateLimitSource } from './errorKind'
+import { useProviders } from '@/features/account/providers'
 import { useItemLocation } from '@/features/search/useItemLocation'
 import { ExpandScope } from '@/features/search/expand'
 import { DETACH_EVENT, navigateToItem, useItemNavigation } from '@/features/search/navigation'
@@ -364,6 +365,8 @@ export function LiveTranscript({
   divider?: { beforeItemId: string; node: ReactNode } | null
 }) {
   useI18n()
+  // 限流说明里写自定义接口的名字
+  const providerList = useProviders().providers
   const scroller = useRef<HTMLDivElement>(null)
   const stream = useRef<HTMLDivElement>(null)
   // stick：新内容到达时滚到底；detached：搜索跳转后暂时不按位置重新判断 stick，直到用户自己滚动或操作
@@ -921,7 +924,15 @@ export function LiveTranscript({
     const isUser = b.item.kind === 'user' && !b.item.reconnect
     const item = b.item
     if (item.kind === 'notice' && item.level === 'error' && snapshot) {
-      const text = platformNoticeText(snapshot.record, item.text)
+      // 上游限流（429）：换成说明，原文收进「详情」（docs/ui/upstream-429.md §2）
+      const limited = isRateLimited(item.text, item.error)
+        ? rateLimitNotice(
+            item.text,
+            item.detail,
+            rateLimitSource(snapshot.record, id => providerList.find(p => p.id === id)?.name),
+          )
+        : null
+      const text = limited?.text ?? platformNoticeText(snapshot.record, item.text)
       return (
         <div
           key={item.id}
@@ -929,7 +940,9 @@ export function LiveTranscript({
           style={placeholder(errorNoticeHeight(item.id === actionNoticeId))}
           className={['conversation-message', highlight === item.id ? 'search-hit' : ''].join(' ')}
         >
-          <NoticeRow item={text === item.text ? item : { ...item, text }} />
+          <NoticeRow
+            item={text === item.text ? item : { ...item, text, ...(limited ? { detail: limited.detail } : {}) }}
+          />
           {item.id === actionNoticeId && (
             <NoticeActions
               record={snapshot.record}

@@ -82,13 +82,47 @@ export function noticeActions(
   kind: ErrorKind | null,
   record: Pick<SessionRecord, 'platform' | 'provider'>,
   engine: SessionRecord['engine'],
-  options: { retry: boolean; compact: boolean; selfReady?: boolean },
+  options: { retry: boolean; compact: boolean; selfReady?: boolean; rateLimited?: boolean },
 ): SourceAction[] {
+  const routes = kind ? actionsFor(kind, record, engine, options.selfReady) : []
   return [
     ...(kind === 'overflow' && options.retry && options.compact ? (['compact-retry'] as const) : []),
     ...(options.retry ? (['retry'] as const) : []),
-    ...(kind ? actionsFor(kind, record, engine, options.selfReady) : []),
+    // 限流：「换线路」紧跟在后面（自定义接口原来只给「修改接口」，docs/ui/upstream-429.md §2）
+    ...(options.rateLimited && !routes.includes('open-menu') ? (['open-menu'] as const) : []),
+    ...routes,
   ]
+}
+
+/** 上游回 429（请求太多）让这一轮停下：余额不足的 429 已经归成 balance，这里只认 busy（docs/ui/upstream-429.md §2） */
+export function isRateLimited(text: string, error?: NoticeError | null): boolean {
+  return (
+    classifyError(text, error) === 'busy' &&
+    (error?.status === 429 || /\b429\b|too many requests|rate.?limit/i.test(text))
+  )
+}
+
+/**
+ * 限流的提示换成说明（谁限的流、常见原因、怎么办），原文和引擎给的详情收进「详情」；source 是「接口「X」」这类说法
+ */
+export function rateLimitNotice(
+  text: string,
+  detail: string | null | undefined,
+  source: string,
+): { text: string; detail: string } {
+  return { text: tr('rateLimit.text', { p0: source }), detail: [text, detail?.trim()].filter(Boolean).join('\n') }
+}
+
+/** 限流说明里的「谁」：自定义接口写名字（找不到名字写「自定义接口」），平台写线路，自有写上游 */
+export function rateLimitSource(
+  record: Pick<SessionRecord, 'platform' | 'provider'>,
+  providerName: (id: string) => string | undefined,
+): string {
+  if (record.provider && !record.platform) {
+    const name = providerName(record.provider.id)
+    return name ? tr('rateLimit.provider', { p0: name }) : tr('rateLimit.customApi')
+  }
+  return tr(record.platform ? 'rateLimit.platform' : 'rateLimit.self')
 }
 
 /**

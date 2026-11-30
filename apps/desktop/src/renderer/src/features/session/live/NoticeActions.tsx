@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../../i18n/core'
 // 错误卡片下面的一键按钮（docs/ui/source-switch.md §3.5）：只给最近一轮的错误，按错误类型和会话的额度来源给下一步。
@@ -12,7 +13,10 @@ import { useEngineCatalog } from '@/features/engine/catalog'
 import { selfSourceReady } from '@/features/model-channels/channelModel'
 import { openAuthDialog } from '@/features/model-channels/authDialogStore'
 import { accountName, switchAccount, useAccounts } from '@/features/model-channels/accountsStore'
-import { actionsFor, classifyError, loginActions, noticeActions, type LoginAction } from './errorKind'
+import { actionsFor, classifyError, isRateLimited, loginActions, noticeActions, type LoginAction } from './errorKind'
+
+/** 限流后「等 1 分钟后继续」等多久 */
+export const RATE_LIMIT_WAIT_MS = 60_000
 
 // 纯函数在 errorKind.ts（测试不用加载引擎）；侧栏悬停卡从这里取 actionsFor
 export { actionsFor, noticeActions }
@@ -73,13 +77,38 @@ export function NoticeActions({
   const accountEngine = ownAuth && (record.engine === 'claude' || record.engine === 'codex') ? record.engine : undefined
   const accounts = useAccounts(accountEngine)
   const logins = loginActions(kind, record, record.engine, accounts)
+  const rateLimited = isRateLimited(text, error)
   const actions = noticeActions(kind, record, record.engine, {
     retry,
     compact,
     selfReady: selfSourceReady(record.engine, catalog),
+    rateLimited,
   })
   // 登录好 / 换好账号后重发失败的那条（和「重试」一样）
   const resend = (): void => (isDemo ? demoRetry(record.id) : requestSourceAction(record.id, 'retry'))
+  // 限流后等一会再发「继续」（docs/ui/upstream-429.md §2）：只在这张卡还在时等——用户自己发了消息（会话跑起来，卡片收掉）、
+  // 切走会话就不等了。shortcut: 等待跟着卡片走，切回来要重新点；要跨会话记着时挪进 store
+  const [waitUntil, setWaitUntil] = useState<number | null>(null)
+  const [now, setNow] = useState(() => Date.now())
+  const waiting = waitUntil !== null && retry
+  // 等的时候队列里进了消息（不再给「重试」）：不等了，免得队列跑完又补发一条「继续」
+  useEffect(() => {
+    if (!retry) setWaitUntil(null)
+  }, [retry])
+  useEffect(() => {
+    if (!waiting) return
+    const timer = setInterval(() => {
+      const t = Date.now()
+      setNow(t)
+      if (t >= waitUntil) {
+        setWaitUntil(null)
+        resend()
+      }
+    }, 1000)
+    return () => clearInterval(timer)
+    // resend 只依赖 record.id
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waiting, waitUntil, record.id])
   const runLogin = (a: LoginAction): void => {
     if (!accountEngine) return
     if (a.kind === 'relogin')
@@ -101,6 +130,22 @@ export function NoticeActions({
   }
   return (
     <div data-notice-actions className="mt-1.5 flex flex-wrap gap-1.5 pl-[27px]">
+      {rateLimited && retry && (
+        <button
+          type="button"
+          data-rate-limit-wait={waiting ? 'on' : 'off'}
+          onClick={() => {
+            const t = Date.now()
+            setNow(t)
+            setWaitUntil(waiting ? null : t + RATE_LIMIT_WAIT_MS)
+          }}
+          className="press h-7 rounded-md border border-accent bg-accent px-2.5 text-meta text-accent-on tabular-nums hover:opacity-90"
+        >
+          {waiting
+            ? tr('rateLimit.waiting', { p0: Math.max(1, Math.ceil((waitUntil - now) / 1000)) })
+            : tr('rateLimit.waitRetry')}
+        </button>
+      )}
       {logins.map(a => (
         <button
           key={a.kind}

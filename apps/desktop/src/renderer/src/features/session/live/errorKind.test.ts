@@ -2,7 +2,16 @@
 import { describe, expect, it, vi } from 'vitest'
 import { translateMessage } from '../../../../../shared/i18n/translate'
 import { errorKindOf } from '../../sidebar/sessionStatusModel'
-import { actionsFor, classifyError, compactThenRetry, loginActions, noticeActions } from './errorKind'
+import {
+  actionsFor,
+  classifyError,
+  compactThenRetry,
+  isRateLimited,
+  loginActions,
+  noticeActions,
+  rateLimitNotice,
+  rateLimitSource,
+} from './errorKind'
 
 describe('classifyError', () => {
   it('引擎给了 kind 就用它，不看文字', () => {
@@ -211,5 +220,36 @@ describe('loginActions（自己订阅的登录失效，docs/ui/claude-login-reco
     ).toEqual([])
     expect(loginActions('auth', { platform: null, provider: { id: 'my' } }, 'claude', null)).toEqual([])
     expect(loginActions('auth', own, 'pixel', null)).toEqual([])
+  })
+})
+
+describe('上游限流（docs/ui/upstream-429.md §2）', () => {
+  const custom = { platform: null, provider: { id: 'p1' } } as never
+  const raw = 'exceeded retry limit, last status: 429 Too Many Requests, request id: 32bc5262'
+
+  it('认 429 / Too Many Requests；余额不足的 429 不算', () => {
+    expect(isRateLimited(raw, { kind: 'busy', status: 429 })).toBe(true)
+    expect(isRateLimited(raw)).toBe(true)
+    expect(isRateLimited('余额不足，请充值', { kind: 'balance', status: 429 })).toBe(false)
+    expect(isRateLimited('服务繁忙（503）', { kind: 'busy', status: 503 })).toBe(false)
+  })
+
+  it('说明里写谁限的流，原文和详情收进详情', () => {
+    const source = rateLimitSource(custom, id => (id === 'p1' ? '我的接口' : undefined))
+    expect(source).toContain('我的接口')
+    expect(rateLimitSource(custom, () => undefined)).toBe('自定义接口')
+    const notice = rateLimitNotice(raw, 'HTTP status: 429\nwill retry: no', source)
+    expect(notice.text).toContain('我的接口')
+    expect(notice.text).toContain('429')
+    expect(notice.detail).toBe(`${raw}\nHTTP status: 429\nwill retry: no`)
+  })
+
+  it('自定义接口限流也给「换线路」，紧跟在「重试」后面', () => {
+    expect(noticeActions('busy', custom, 'codex', { retry: true, compact: false, rateLimited: true })).toEqual([
+      'retry',
+      'open-menu',
+      'edit-provider',
+    ])
+    expect(noticeActions('busy', custom, 'codex', { retry: true, compact: false })).toEqual(['retry', 'edit-provider'])
   })
 })

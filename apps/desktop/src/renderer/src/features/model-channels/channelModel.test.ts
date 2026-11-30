@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { EngineId, EngineStatus } from '@pixelsky/protocol'
 import { agyOnly, type PlatformGroup } from '@/features/account/platform'
 import {
+  splitUnavailable,
   buildChannelMenu,
   channelOf,
   channelState,
@@ -314,5 +315,30 @@ describe('本机存储', () => {
     expect(
       parseNewTask('{"mode":"fixed","choice":{"channel":"custom","model":"m","providerId":"p","engine":"pixel"}}'),
     ).toEqual({ mode: 'fixed', choice: { channel: 'custom', model: 'm', providerId: 'p', engine: 'pixel' } })
+  })
+})
+
+describe('执行者都用不了的行收到最后（docs/ui/upstream-429.md §3）', () => {
+  const row = (model: string, off: boolean, selected = false, first: EngineId = 'antigravity') =>
+    ({
+      key: model,
+      target: { channel: 'platform', model },
+      candidates: [first],
+      pick: {} as never,
+      selected,
+      disabled: off ? 'no-executor' : null,
+    }) as never
+  it('能用的按原顺序在前，用不了的收到 off，选着的照常在前；缺的执行者去重', () => {
+    const split = splitUnavailable([
+      row('gpt-6', false, false, 'codex'),
+      row('gemini-3-pro-image', true),
+      row('claude-fable', false, false, 'claude'),
+      row('gemini-3.1-flash-image', true),
+      row('gemini-chosen', true, true),
+    ])
+    expect(split.usable.map((r: { key: string }) => r.key)).toEqual(['gpt-6', 'claude-fable', 'gemini-chosen'])
+    expect(split.off.map((r: { key: string }) => r.key)).toEqual(['gemini-3-pro-image', 'gemini-3.1-flash-image'])
+    expect(split.missing).toEqual(['antigravity'])
+    expect(splitUnavailable([]).off).toEqual([])
   })
 })
