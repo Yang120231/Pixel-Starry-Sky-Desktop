@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Item, Question } from '@pixelsky/protocol'
-import { findActiveAsyncQuestion, formatAsyncAnswer } from './asyncQuestionModel'
+import { encodeWrapUp } from '../../../../../shared/wrapUp'
+import { findActiveAsyncQuestion, findNextStep, formatAsyncAnswer } from './asyncQuestionModel'
 
 const qChoice: Question = {
   id: 'aq-0',
@@ -98,5 +99,41 @@ describe('formatAsyncAnswer', () => {
         [qFree.question]: '本地单机运行即可',
       }),
     ).toBe('选择哪种数据库？\nSQLite\n\n补充说明？\n本地单机运行即可')
+  })
+})
+
+describe('findNextStep', () => {
+  const wrap = { recap: '改好了，没提交。', ask: '要提交吗？', actions: ['提交', '先别提交'] }
+  const tool = (id: string, output: string, status: 'completed' | 'running' = 'completed'): Item => ({
+    kind: 'tool',
+    id,
+    tool: 'mcp',
+    name: 'mcp__pixelsky_turn__wrap_up',
+    title: 'wrap_up',
+    output,
+    status,
+  })
+  const turn: Item[] = [
+    { kind: 'user', id: 'u1', text: '改超时', createdAt: 1 },
+    tool('w1', encodeWrapUp(wrap)),
+    { kind: 'assistant', id: 'a1', text: '改好了。', status: 'completed' },
+  ]
+
+  it('这一轮的 wrap_up 带了问题就显示；跳过、用户发了新消息、还没跑完时不显示', () => {
+    expect(findNextStep(turn, new Set())).toEqual({ itemId: 'w1', ...wrap })
+    expect(findNextStep(turn, new Set(['w1']))).toBeNull()
+    expect(findNextStep([...turn, { kind: 'user', id: 'u2', text: '提交', createdAt: 2 }], new Set())).toBeNull()
+    expect(findNextStep([turn[0]!, tool('w1', '', 'running')], new Set())).toBeNull()
+  })
+
+  it('子智能体调的、别的 MCP 服务的同名工具不算', () => {
+    const sub = { ...tool('w3', encodeWrapUp({ ...wrap, ask: '子智能体的问题？' })), subagent: 'Explore' } as Item
+    expect(findNextStep([...turn, sub], new Set())?.itemId).toBe('w1')
+    const foreign = { ...tool('w4', encodeWrapUp(wrap)), name: 'mcp__other__wrap_up' } as Item
+    expect(findNextStep([turn[0]!, foreign], new Set())).toBeNull()
+  })
+
+  it('只认最后一次：后来又调了一次不带问题的，前面的问题不算', () => {
+    expect(findNextStep([...turn, tool('w2', '已记下；没有要用户定的事，界面不显示。')], new Set())).toBeNull()
   })
 })

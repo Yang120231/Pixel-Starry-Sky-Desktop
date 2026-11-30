@@ -1,4 +1,6 @@
 export const sessionMessages = {
+  // 「下一步」框（docs/ui/next-step.md）
+  'session.nextStep.title': { zh: '下一步', en: 'Next step' },
   // 轮次跳转条（docs/ui/turn-rail.md）
   'turnRail.setting': { zh: '滚动条上显示轮次', en: 'Show turns on the scrollbar' },
   'turnRail.settingHint': {
@@ -248,6 +250,7 @@ export const sessionMessages = {
   'session.progress.agentsRunning': { zh: '{n} 个子智能体运行中', en: 'Subagents running: {n}' },
   'session.progress.agents': { zh: '{n} 个子智能体', en: 'Subagents: {n}' },
   'session.progress.subagents': { zh: '子智能体', en: 'Subagents' },
+  'session.progress.viewAgents': { zh: '查看', en: 'View' },
   'session.progress.collapse': { zh: '收起进度', en: 'Collapse progress' },
   'session.progress.expand': { zh: '展开进度', en: 'Expand progress' },
   'session.progress.dismiss': { zh: '这一轮不再显示', en: 'Hide for this turn' },

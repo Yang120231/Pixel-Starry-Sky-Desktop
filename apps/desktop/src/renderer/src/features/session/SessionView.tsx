@@ -22,7 +22,8 @@ import { hasConversation } from './conversation'
 import { LiveTranscript } from './live/LiveTranscript'
 import { ApprovalStack } from './live/approvals/ApprovalStack'
 import { AsyncQuestionCard, saveDismissedAsyncQuestion, useDismissedAsyncQuestions } from './live/AsyncQuestionCard'
-import { findActiveAsyncQuestion } from './live/asyncQuestionModel'
+import { NextStepCard } from './live/NextStepCard'
+import { findActiveAsyncQuestion, findNextStep } from './live/asyncQuestionModel'
 import type { PlanActions } from './live/PlanReview'
 import { ApprovalWaitContext } from './live/approvals/focus'
 import { focusComposer } from './composerTarget'
@@ -474,6 +475,37 @@ function LiveSessionView({
       readOnly || !askQuestionsEnabled ? null : findActiveAsyncQuestion(items, dismissedAsyncIds, snapshot?.queue),
     [readOnly, askQuestionsEnabled, items, dismissedAsyncIds, snapshot?.queue],
   )
+  const nextStep = useMemo(
+    () => (readOnly || !askQuestionsEnabled ? null : findNextStep(items, dismissedAsyncIds, snapshot?.queue)),
+    [readOnly, askQuestionsEnabled, items, dismissedAsyncIds, snapshot?.queue],
+  )
+  /** 异步提问卡、下一步框的回复：当作用户消息发出去 */
+  const replyFromCard = async (text: string): Promise<void> => {
+    if (!sessionId) return
+    if (!bridge || !composer) return
+    // 在 await 前拍下当前轮次信息：正在跑、队列未暂停、支持引导且没挂跨引擎切换时走 turn/steer 实时喂给 Codex；其余走 composer.submit
+    const s = latest.current
+    const shouldSteer =
+      !!s &&
+      s.state === 'running' &&
+      !s.queuePaused &&
+      !!s.turnId &&
+      s.flags.steerAvailable === true &&
+      (s.record.nextEngine ?? s.record.engine) === s.record.engine
+    const turnId = s?.turnId ?? null
+    if (!shouldSteer || !turnId || (composer.blocker && composer.blocker.kind !== 'balance')) {
+      await composer.submit(text)
+      return
+    }
+    const receipt = await bridge.send(sessionId, {
+      text,
+      clientMessageId: crypto.randomUUID(),
+      attachments: [],
+    })
+    if (receipt?.queueId) {
+      await bridge.steerQueued(sessionId, receipt.queueId, turnId).catch(() => undefined)
+    }
+  }
   // 打开追踪面板时对话区的卡片让开；停靠的不在对话区，不用让
   const [subagentSettings, setSubagentSettings] = useState(false)
   const progressCard =
@@ -763,35 +795,21 @@ function LiveSessionView({
                         key={activeAsyncQuestion.itemId}
                         active={activeAsyncQuestion}
                         bounds={mainRef}
-                        onSubmit={async text => {
-                          if (!bridge || !composer) return
-                          // 在 await 前拍下当前轮次信息：正在跑、队列未暂停、支持引导且没挂跨引擎切换时走 turn/steer 实时喂给 Codex；其余走 composer.submit
-                          const s = latest.current
-                          const shouldSteer =
-                            !!s &&
-                            s.state === 'running' &&
-                            !s.queuePaused &&
-                            !!s.turnId &&
-                            s.flags.steerAvailable === true &&
-                            (s.record.nextEngine ?? s.record.engine) === s.record.engine
-                          const turnId = s?.turnId ?? null
-                          if (!shouldSteer || !turnId || (composer.blocker && composer.blocker.kind !== 'balance')) {
-                            await composer.submit(text)
-                            return
-                          }
-                          const receipt = await bridge.send(sessionId, {
-                            text,
-                            clientMessageId: crypto.randomUUID(),
-                            attachments: [],
-                          })
-                          if (receipt?.queueId) {
-                            await bridge.steerQueued(sessionId, receipt.queueId, turnId).catch(() => undefined)
-                          }
-                        }}
+                        onSubmit={replyFromCard}
                         onDismiss={itemId => {
                           saveDismissedAsyncQuestion(sessionId, itemId)
                         }}
                         onEscape={() => focusComposer(composerDraftKey(draftKey, composer))}
+                      />
+                    )}
+                    {nextStep && !activeAsyncQuestion && sessionId && !snapshot?.pending.length && (
+                      <NextStepCard
+                        key={nextStep.itemId}
+                        active={nextStep}
+                        onSubmit={replyFromCard}
+                        onDismiss={itemId => {
+                          saveDismissedAsyncQuestion(sessionId, itemId)
+                        }}
                       />
                     )}
                     {branch.undo && (

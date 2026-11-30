@@ -73,4 +73,22 @@ describe('扩展准备', () => {
     expect(packServers).toHaveProperty('mine')
     expect(launch.strictMcp).toBeUndefined()
   })
+
+  it('下一步框的工具：普通会话挂、免批准；频道派的活不挂', async () => {
+    const turn = { entry: async () => entry('turn') }
+    const plain = new Extensions({} as never, null, null, undefined, turn as never)
+    const service = {
+      launch: (...args: unknown[]) => ({ key: 'base', pluginDirs: [], pathDirs: [], servers: args[3] }),
+    }
+    ;(plain as unknown as { service: unknown }).service = service
+    const launch = await plain.prepare(record)
+    expect((launch as unknown as { servers: object }).servers).toHaveProperty('pixelsky_turn')
+    expect(launch.allowTools).toEqual(['mcp__pixelsky_turn'])
+    const channel = { channelTools: { forSession: async () => ({ entry: entry('ch'), isolated: false }) } }
+    const member = new Extensions(channel as never, null, null, undefined, turn as never)
+    ;(member as unknown as { service: unknown }).service = service
+    expect(Object.keys(((await member.prepare(record)) as unknown as { servers: object }).servers)).toEqual([
+      'pixelsky_channel',
+    ])
+  })
 })

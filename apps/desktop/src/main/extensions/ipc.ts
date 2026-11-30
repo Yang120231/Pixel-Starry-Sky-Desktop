@@ -13,6 +13,7 @@ import { selectedMachine, type AppContext } from '../app/context'
 import { resolveWorkspace } from '../workspace/resolve'
 import { HISTORY_SERVER_NAME, type HistoryServer } from '../engine/history-mcp'
 import { THREADS_READ_TOOLS, THREADS_SERVER_NAME, type ThreadsServer } from '../engine/threads-mcp'
+import { TURN_SERVER_NAME, type TurnServer } from '../engine/turn-mcp'
 import type { LocalMcpEntry } from '../engine/local-mcp'
 import { CHANNEL_SERVER_NAME } from '../channels/channel-mcp'
 
@@ -29,6 +30,7 @@ export class Extensions {
     private readonly threads: ThreadsServer | null = null,
     /** oh-my-pi 有子智能体类型让主模型按任务选强度：要启动时开，变了换进程（docs/omp-engine.md §18） */
     private readonly ompPicksEffort: () => boolean = () => false,
+    private readonly turn: TurnServer | null = null,
   ) {}
 
   private env(engine: EngineId = 'claude'): Record<string, string> | undefined {
@@ -60,6 +62,8 @@ export class Extensions {
           [HISTORY_SERVER_NAME, await this.history?.entry(record)],
           [THREADS_SERVER_NAME, await this.threads?.entry(record)],
           [CHANNEL_SERVER_NAME, channel?.entry],
+          // 「下一步」框（docs/ui/next-step.md）；频道派的活有自己的交付流程，不挂
+          [TURN_SERVER_NAME, channel ? null : await this.turn?.entry(record)],
         ]
     const servers = Object.fromEntries(
       own.flatMap(([name, entry]) =>

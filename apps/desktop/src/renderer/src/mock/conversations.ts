@@ -15,6 +15,7 @@ import type {
   TurnUsage,
 } from '@pixelsky/protocol'
 import type { DemoUpdate } from '@/data/demo'
+import { encodeWrapUp } from '../../../shared/wrapUp'
 
 export const SHOWCASE_PROJECT = 'claude-showcase'
 
@@ -40,6 +41,7 @@ export const SHOWCASE_SESSIONS = [
   { id: 'demo-claude-approve-many', title: '审批：同时几项（合并成列表）' },
   { id: 'demo-claude-question', title: '提问：单选和多选' },
   { id: 'demo-claude-plan', title: '计划确认' },
+  { id: 'demo-claude-next-step', title: '下一步框：总结、问题和回复按钮' },
   { id: 'demo-claude-long', title: '长对话：轮次跳转（30 轮）' },
   { id: 'demo-claude-long-120', title: '长对话：只显示最近 20 轮（120 轮）' },
   { id: 'demo-claude-subagents', title: '后台子智能体：改动按子智能体分组' },
@@ -2515,6 +2517,29 @@ const exportDemo = snapshot(record('demo-claude-export'), [
   stats('ex-s3', 'completed', { durationMs: 24_000, models: { 'claude-opus-5-5': opus(4_100, 880, 0.08, 3) } }),
 ])
 
+// 「下一步」框（docs/ui/next-step.md）：这一轮最后 AI 调了 wrap_up，带一个问题和两个回复按钮
+const nextStep = snapshot(record('demo-claude-next-step', { updatedAt: T0 - 2 * MIN }), [
+  user('ns-u1', '把登录超时改成 30 秒，顺便看看重试逻辑', 4),
+  { kind: 'file_change', id: 'ns-f1', changes: [COMPOSER_DIFF], status: 'completed' },
+  {
+    kind: 'tool',
+    id: 'ns-t1',
+    tool: 'mcp',
+    name: 'mcp__pixelsky_turn__wrap_up',
+    title: 'wrap_up',
+    output:
+      '已显示给用户。' +
+      encodeWrapUp({
+        recap: '登录超时改为 30 秒，401 不再重试；类型检查通过。没在真实引擎里试，也还没提交。',
+        ask: '要提交这两处改动吗？',
+        actions: ['提交', '先别提交'],
+      }),
+    status: 'completed',
+  },
+  assistant('ns-a1', '超时改成了 30 秒。重试原来会在 401 上也重试三次，我改成只在网络错误和 5xx 上重试。'),
+  stats('ns-s1', 'completed', { durationMs: 41_000, models: { 'claude-opus-5-5': opus(3_100, 720, 0.07, 3) } }),
+])
+
 export const showcaseSnapshots: Record<string, SessionSnapshot> = Object.fromEntries(
   [
     markdown,
@@ -2537,6 +2562,7 @@ export const showcaseSnapshots: Record<string, SessionSnapshot> = Object.fromEnt
     approveMany,
     question,
     plan,
+    nextStep,
     long,
     long120,
     subagents,
