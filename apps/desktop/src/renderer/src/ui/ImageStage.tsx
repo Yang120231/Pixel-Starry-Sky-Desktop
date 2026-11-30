@@ -71,7 +71,16 @@ export type ImageStage = ReturnType<typeof useImageStage>
  * inline：代码页的预览（Ctrl + 滚轮缩放、滚轮平移，单击放大、Alt + 单击缩小）；
  * 否则是看图浮层（滚轮直接缩放，单击空白处由浮层自己处理）。两边都是拖动平移、双击在适应窗口和上次的缩放之间切换
  */
-export function useImageStage({ inline, memoryKey }: { inline: boolean; memoryKey?: string }) {
+/** upscale：适应窗口时小图放大（代码页预览要；看图浮层不要，docs/ui/image-viewer.md §10） */
+export function useImageStage({
+  inline,
+  memoryKey,
+  upscale = true,
+}: {
+  inline: boolean
+  memoryKey?: string
+  upscale?: boolean
+}) {
   const saved = memoryKey ? memories.get(memoryKey) : undefined
   const ref = useRef<HTMLDivElement>(null)
   const [natural, setNatural] = useState<Size | null>(null)
@@ -99,9 +108,9 @@ export function useImageStage({ inline, memoryKey }: { inline: boolean; memoryKe
   // 图读进来、窗口变了：适应窗口时跟着重算，否则只限制平移
   useLayoutEffect(() => {
     if (!natural || !viewport.width) return
-    if (fitted) setView(fitView(natural, room(viewport)))
+    if (fitted) setView(fitView(natural, room(viewport), upscale))
     else setView(v => clampPan(v, natural, viewport))
-  }, [natural, viewport.width, viewport.height])
+  }, [natural, viewport.width, viewport.height, upscale])
 
   useEffect(() => {
     if (memoryKey) remember(memoryKey, { view, fitted, last: last.current })
@@ -129,8 +138,8 @@ export function useImageStage({ inline, memoryKey }: { inline: boolean; memoryKe
     if (!n) return
     if (!f) last.current = v
     setFitted(true)
-    setView(fitView(n, room(vp)))
-  }, [])
+    setView(fitView(n, room(vp), upscale))
+  }, [upscale])
   /** 双击：适应窗口 ↔ 上一次的缩放（没有上一次就放大一档，放不下的图到 100%） */
   const toggle = useCallback(
     (point?: { x: number; y: number }): void => {
@@ -143,10 +152,10 @@ export function useImageStage({ inline, memoryKey }: { inline: boolean; memoryKe
         setView(clampPan(back, n, vp))
         return
       }
-      const fs = fitScale(n, room(vp))
+      const fs = fitScale(n, room(vp), upscale)
       zoomTo(fs < 1 ? 1 : stepScale(fs, 1), point)
     },
-    [fit, zoomTo],
+    [fit, zoomTo, upscale],
   )
 
   /** 最后的鼠标位置（窗口坐标），离开画布时清空 */

@@ -441,6 +441,16 @@
   --dur-switch: 280ms; /* 开关滑块滑动 */
   --dur-move: 320ms; /* 列表里的行换位置 */
   --ease-move: cubic-bezier(0.65, 0, 0.35, 1);
+
+  /* 看图浮层（两套主题共用，docs/ui/image-viewer.md §10）：看图一律用深底，图的颜色看得准 */
+  --viewer-scrim: rgba(12, 12, 11, 0.86);
+  --viewer-panel: rgba(36, 36, 34, 0.94);
+  --viewer-line: rgba(255, 255, 255, 0.12);
+  --viewer-fg: #ecebe7;
+  --viewer-fg-muted: #9c9a92;
+  --viewer-hover: rgba(255, 255, 255, 0.09);
+  --viewer-active: rgba(255, 255, 255, 0.15);
+  --viewer-check: #8fd0b4;
 }
 :root[data-platform='darwin'] {
   --titlebar-reserve: 0px;

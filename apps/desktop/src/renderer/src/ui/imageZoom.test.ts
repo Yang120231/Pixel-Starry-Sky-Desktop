@@ -9,6 +9,9 @@ describe('看图缩放', () => {
     expect(fitScale({ width: 400, height: 1200 }, viewport)).toBe(0.5)
     expect(fitScale({ width: 300, height: 200 }, viewport)).toBe(1)
     expect(fitScale({ width: 200, height: 100 }, viewport)).toBe(2)
+    // 看图浮层：小图不放大，放不下的照样缩小
+    expect(fitScale({ width: 200, height: 100 }, viewport, false)).toBe(1)
+    expect(fitScale({ width: 1600, height: 600 }, viewport, false)).toBe(0.5)
     // 16×16：一半是 400×300 → 18 倍
     expect(fitScale({ width: 16, height: 16 }, viewport)).toBe(18)
     expect(fitScale({ width: 1, height: 1 }, viewport)).toBe(MAX_SCALE)

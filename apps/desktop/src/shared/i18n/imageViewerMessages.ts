@@ -30,4 +30,10 @@ export const imageViewerMessages = {
   'imageViewer.fitted': { zh: '适应窗口 · {percent}', en: 'Fit · {percent}' },
   'imageViewer.fittedUp': { zh: '适应窗口 · 自动放大 {percent}', en: 'Fit · enlarged to {percent}' },
   'imageViewer.transparent': { zh: '透明', en: 'Transparent' },
+  // 看图浮层第二版（docs/ui/image-viewer.md §10）
+  'imageViewer.more': { zh: '更多', en: 'More' },
+  'imageViewer.prev': { zh: '上一张（←）', en: 'Previous (←)' },
+  'imageViewer.next': { zh: '下一张（→）', en: 'Next (→)' },
+  'imageViewer.position': { zh: '{n} / {total}', en: '{n} / {total}' },
+  'imageViewer.copyTitle': { zh: '复制图片（Ctrl+C）', en: 'Copy image (Ctrl+C)' },
 } as const

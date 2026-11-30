@@ -22,12 +22,14 @@ export const clampScale = (scale: number): number => Math.min(MAX_SCALE, Math.ma
 
 /**
  * 适应窗口：放不下就等比缩小；小图放大到占视口约一半的最大整数倍（16×16 的材质不再只是一小点，
- * 整数倍不会让像素图变形），本来就合适的按原始大小
+ * 整数倍不会让像素图变形），本来就合适的按原始大小。
+ * upscale 为 false（看图浮层，docs/ui/image-viewer.md §10）：小图不放大，最多原始大小
  */
-export function fitScale(image: Size, viewport: Size): number {
+export function fitScale(image: Size, viewport: Size, upscale = true): number {
   if (image.width <= 0 || image.height <= 0 || viewport.width <= 0 || viewport.height <= 0) return 1
   const contain = Math.min(viewport.width / image.width, viewport.height / image.height)
   if (contain < 1) return clampScale(contain)
+  if (!upscale) return 1
   const half = Math.floor(Math.min(viewport.width / 2 / image.width, viewport.height / 2 / image.height))
   return clampScale(Math.max(1, half))
 }
@@ -71,7 +73,11 @@ export function zoomAt(view: View, next: number, point: { x: number; y: number }
 }
 
 /** 适应窗口的视图（居中） */
-export const fitView = (image: Size, viewport: Size): View => ({ scale: fitScale(image, viewport), x: 0, y: 0 })
+export const fitView = (image: Size, viewport: Size, upscale = true): View => ({
+  scale: fitScale(image, viewport, upscale),
+  x: 0,
+  y: 0,
+})
 
 /** 滚轮一格的缩放倍数：deltaY 向上为放大；触控板的小步长按比例缩小 */
 export const wheelFactor = (deltaY: number): number => Math.exp(-Math.max(-100, Math.min(100, deltaY)) * 0.0025)

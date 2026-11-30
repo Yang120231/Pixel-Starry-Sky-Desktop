@@ -7,7 +7,7 @@ import { tr } from '@/i18n/core'
 import { imageBlob, imageSize } from './images'
 import { fullImage, ImageSessionContext } from './imageSource'
 import { cn } from '@/ui'
-import { ImageViewer } from '@/ui/ImageViewer'
+import { ImageViewer, type ViewerAction } from '@/ui/ImageViewer'
 
 function ImageTile({
   image,
@@ -19,6 +19,7 @@ function ImageTile({
   thumb = false,
   large = false,
   more = 0,
+  onOpen,
 }: {
   image: ImageAttachment
   /** 对话里的图：所在条目（图片不带数据时按需取原图，imageSource.ts） */
@@ -36,6 +37,8 @@ function ImageTile({
   large?: boolean
   /** 没显示出来的张数：盖在这张上写「+N」 */
   more?: number
+  /** 点开时交给外面（同一组几张图一起看，能左右切）；不传时自己打开看图 */
+  onOpen?: () => void
   onRemove?: (id: string) => void
   /** 标注后替换这张图（docs/ui/rewind-fork-sidechat.md §6） */
   onReplace?: (id: string, next: ImageAttachment) => void
@@ -98,7 +101,7 @@ function ImageTile({
           className="block size-full"
           aria-label={`${tr('composer.attachment.preview')} ${image.name}`}
           title={description}
-          onClick={() => setOpen(true)}
+          onClick={() => (onOpen ? onOpen() : setOpen(true))}
         >
           {url && (
             <img
@@ -153,19 +156,18 @@ function ImageTile({
           bytes={image.bytes}
           onClose={() => setOpen(false)}
           actions={
-            onReplace && (
-              <button
-                type="button"
-                onClick={() => {
-                  setOpen(false)
-                  setAnnotating(true)
-                }}
-                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-meta text-fg-secondary hover:bg-hover hover:text-fg"
-              >
-                <Pencil size={13} />
-                {tr('annotate.open')}
-              </button>
-            )
+            onReplace
+              ? [
+                  {
+                    label: tr('annotate.open'),
+                    icon: <Pencil size={14} />,
+                    onClick: () => {
+                      setOpen(false)
+                      setAnnotating(true)
+                    },
+                  } satisfies ViewerAction,
+                ]
+              : undefined
           }
         />
       )}
@@ -202,9 +204,11 @@ export function ImageAttachments({
   onRemove?: (id: string) => void
   onReplace?: (id: string, next: ImageAttachment) => void
 }) {
+  const [at, setAt] = useState<number | null>(null)
+  const together = images.length > 1 && !onReplace
   return (
     <div data-image-attachments className={cn('flex min-w-0 flex-wrap gap-2', !large && 'max-h-56 overflow-y-auto')}>
-      {images.map(image => (
+      {images.map((image, i) => (
         <ImageTile
           key={image.id}
           image={image}
@@ -214,9 +218,64 @@ export function ImageAttachments({
           compact={compact}
           caption={caption}
           large={large}
+          onOpen={together ? () => setAt(i) : undefined}
         />
       ))}
+      {together && at !== null && (
+        <GalleryViewer
+          entries={images.map(image => ({ image, itemId }))}
+          at={Math.min(at, images.length - 1)}
+          onIndex={setAt}
+          onClose={() => setAt(null)}
+        />
+      )}
     </div>
+  )
+}
+
+/**
+ * 同一组几张图一起看（docs/ui/image-viewer.md §10）：左右切图，每次按需取当前这张的原图。
+ * 新的一张读出来之前先留着上一张，读出来再换（不闪空白）；换掉、关掉时放掉对象地址
+ */
+function GalleryViewer({
+  entries,
+  at,
+  onIndex,
+  onClose,
+}: {
+  entries: { image: ImageAttachment; itemId?: string }[]
+  at: number
+  onIndex: (index: number) => void
+  onClose: () => void
+}) {
+  const sessionId = useContext(ImageSessionContext)
+  const [shown, setShown] = useState<{ id: string; url: string } | null>(null)
+  const current = useRef('')
+  const entry = entries[at]!
+  useEffect(() => {
+    let gone = false
+    void fullImage(entry.image, sessionId, entry.itemId).then(full => {
+      if (gone) return
+      const blob = full && imageBlob(full)
+      const url = blob ? URL.createObjectURL(blob) : ''
+      if (current.current) URL.revokeObjectURL(current.current)
+      current.current = url
+      setShown({ id: entry.image.id, url })
+    })
+    return () => {
+      gone = true
+    }
+  }, [entry.image, entry.itemId, sessionId])
+  useEffect(() => () => void (current.current && URL.revokeObjectURL(current.current)), [])
+  if (!shown) return null
+  return (
+    <ImageViewer
+      src={shown.url}
+      name={entry.image.name}
+      bytes={entry.image.bytes}
+      gallery={{ index: at, count: entries.length, onIndex }}
+      onClose={onClose}
+    />
   )
 }
 
@@ -230,6 +289,9 @@ export function ImageThumbs({
   max?: number
 }) {
   const shown = entries.slice(0, max)
+  const [at, setAt] = useState<number | null>(null)
+  // 几张一起看：没显示出来的（「+N」）也能左右切到
+  const together = entries.length > 1
   return (
     <div data-image-thumbs className="flex min-w-0 flex-wrap gap-1.5">
       {shown.map((e, i) => (
@@ -239,8 +301,17 @@ export function ImageThumbs({
           itemId={e.itemId}
           thumb
           more={i === shown.length - 1 ? entries.length - shown.length : 0}
+          onOpen={together ? () => setAt(i) : undefined}
         />
       ))}
+      {together && at !== null && (
+        <GalleryViewer
+          entries={entries}
+          at={Math.min(at, entries.length - 1)}
+          onIndex={setAt}
+          onClose={() => setAt(null)}
+        />
+      )}
     </div>
   )
 }
