@@ -214,6 +214,8 @@ describe('引擎与协议的对应', () => {
     expect(groupEngines({ platform: 'x', supported_engines: ['codex'] })).toEqual(['codex', 'pixel', 'omp'])
     expect(groupEngines({ platform: 'x', supported_engines: ['claude', 'pixel'] })).toEqual(['claude', 'pixel', 'omp'])
     expect(groupEngines({ platform: 'x', supported_engines: ['antigravity'] })).toEqual(['antigravity'])
+    // 新云端自己写了 omp：不重复，像素星空照样补上
+    expect(groupEngines({ platform: 'openai', supported_engines: ['codex', 'omp'] })).toEqual(['codex', 'omp', 'pixel'])
   })
 })
 

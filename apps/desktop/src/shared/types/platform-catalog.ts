@@ -1,5 +1,6 @@
 export interface PlatformGroupInfo {
-  supported_engines?: Array<'claude' | 'codex' | 'pixel' | 'antigravity'>
+  /** 云端 0.3.49 起给 Codex / Claude Code 的分组也写 omp（跟着自动给，docs/omp-engine.md §20） */
+  supported_engines?: Array<'claude' | 'codex' | 'pixel' | 'omp' | 'antigravity'>
   supported_apis?: string[]
   id: string
   name: string
