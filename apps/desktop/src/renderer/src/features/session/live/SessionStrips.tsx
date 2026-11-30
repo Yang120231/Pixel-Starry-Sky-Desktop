@@ -2,16 +2,17 @@ import { translateMessage } from '../../../i18n/core'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../../i18n/core'
 // 对话流上方的后台任务条（docs/engines.md §15.3，参考 JuCode TaskStrip）；子智能体在进度卡片里（docs/ui/progress-card.md）
-import { useState } from 'react'
-import { Globe } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Activity, ExternalLink, Globe, Square, SquareTerminal } from 'lucide-react'
 import type { BackgroundTask, TaskOutput } from '@pixelsky/protocol'
-import { Spinner, cn } from '@/ui'
+import { IconButton, Spinner, cn } from '@/ui'
 import { AnsiText } from '@/ui/code/AnsiText'
 import { findPorts } from '@/features/coding/bottom/portsModel'
 import { bridge, taskKindLabel } from '@/features/engine'
 import { isDemo } from '@/data'
 import { demo } from '@/data/demo'
 import { useOpenTrace } from './trace'
+import { coarseDuration, taskSeenAt } from './taskSeen'
 
 const LINK = 'shrink-0 rounded px-1.5 py-0.5 text-meta text-fg-muted hover:bg-hover hover:text-fg'
 
@@ -37,6 +38,13 @@ export function TaskStrip({
   const [open, setOpen] = useState<string | null>(null)
   const [outputs, setOutputs] = useState<Record<string, TaskOutput | { error: string } | undefined>>({})
   const [stopping, setStopping] = useState<Record<string, true>>({})
+  // 概况里显示跑了多久（只到分钟）：半分钟刷新一次
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!bare) return
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000)
+    return () => window.clearInterval(timer)
+  }, [bare])
   if (tasks.length === 0) return null
 
   const loadOutput = (taskId: string): void => {
@@ -115,7 +123,7 @@ export function TaskStrip({
           </>
         )
         const message = t.message && (
-          <span className={cn('min-w-0 truncate', bare ? 'flex-1 text-fg-muted' : 'text-fg-faint')} title={t.message}>
+          <span className="min-w-0 truncate text-fg-faint" title={t.message}>
             {t.message}
           </span>
         )
@@ -127,21 +135,77 @@ export function TaskStrip({
         )
         return (
           <div key={t.id} className="min-w-0">
-            {/* 概况里（D273）：两行，第一行是任务，第二行是最新一行进度和操作，操作不再挤掉任务名 */}
+            {/* 概况里（docs/ui/overview-tasks.md）：和项目服务同一种画法。第一行任务名、类型、端口、用时，操作悬停或键盘聚焦才出现；第二行最新一句 */}
             {bare ? (
-              <div className="flex min-h-7 min-w-0 items-start gap-[9px] py-[5px] text-meta">
-                {/* 和别的行的 15px 图标对齐 */}
-                <Spinner size={13} className="mx-px mt-0.5 shrink-0" />
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="flex min-w-0 items-center gap-2">
-                    {kind}
-                    {description}
+              <div
+                data-overview-task={t.id}
+                className="group/task -mx-1 rounded-xl px-1.5 pt-1.5 pb-[7px] text-meta focus-within:bg-hover hover:bg-hover"
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  <Spinner size={13} className="mx-px shrink-0" />
+                  <b title={t.description} className="min-w-0 truncate font-medium text-fg">
+                    {t.description}
+                  </b>
+                  <span className="shrink-0 font-mono text-label text-fg-faint">{taskKindLabel(t.kind)}</span>
+                  <span className="flex-1" />
+                  <span className="flex shrink-0 items-center opacity-0 group-focus-within/task:opacity-100 group-hover/task:opacity-100">
+                    {openTrace && t.kind.startsWith('local_workflow') && (
+                      <IconButton
+                        icon={Activity}
+                        label={tr('session.live.ItemRows.viewActivity')}
+                        size={22}
+                        iconSize={13}
+                        onClick={() => openTrace()}
+                      />
+                    )}
+                    {hasOutput(t.kind) && (
+                      <IconButton
+                        icon={SquareTerminal}
+                        label={tr(
+                          open === t.id
+                            ? 'session.live.SessionStrips.collapseOutput'
+                            : 'session.live.SessionStrips.output',
+                        )}
+                        aria-expanded={open === t.id}
+                        size={22}
+                        iconSize={13}
+                        onClick={() => toggleOutput(t.id)}
+                      />
+                    )}
+                    <IconButton
+                      icon={Square}
+                      label={tr(stopping[t.id] ? 'session.CacheMissAlerts.stopping' : 'session.Composer.stop')}
+                      size={22}
+                      iconSize={13}
+                      disabled={!!stopping[t.id]}
+                      onClick={() => stop(t.id)}
+                    />
                   </span>
-                  <span className="flex min-w-0 items-center gap-2">
-                    {message || <span className="flex-1" />}
-                    {ops}
-                  </span>
-                </span>
+                  {port && (
+                    <button
+                      type="button"
+                      title={tr('portTip.open')}
+                      onClick={() => onOpenPort?.(port)}
+                      className="press inline-flex h-5 shrink-0 items-center gap-[3px] rounded-full bg-accent-soft px-2 font-mono text-label font-medium text-accent-fg hover:bg-accent/22"
+                    >
+                      :{port}
+                      <ExternalLink size={11} strokeWidth={1.8} />
+                    </button>
+                  )}
+                  {taskSeenAt(sessionId, t.id) !== null && (
+                    <span
+                      title={tr('overview.tasks.sinceSeen')}
+                      className="shrink-0 text-label text-fg-faint tabular-nums"
+                    >
+                      {coarseDuration(now - taskSeenAt(sessionId, t.id)!)}
+                    </span>
+                  )}
+                </div>
+                {t.message && (
+                  <p title={t.message} className="mt-1 ml-[23px] truncate font-mono text-label text-fg-muted">
+                    {t.message}
+                  </p>
+                )}
               </div>
             ) : (
               <div className="flex min-w-0 items-center gap-2 text-meta">
@@ -154,7 +218,12 @@ export function TaskStrip({
               </div>
             )}
             {open === t.id && (
-              <div className="mt-1 mb-1 ml-5 rounded-lg border border-line bg-subtle px-3 py-2 text-meta">
+              <div
+                className={cn(
+                  'mt-1 mb-1 rounded-lg bg-subtle px-3 py-2 text-meta',
+                  bare ? 'ml-[19px]' : 'ml-5 border border-line',
+                )}
+              >
                 {!out ? (
                   <span className="text-fg-faint">{tr('session.live.SessionStrips.loading')}</span>
                 ) : 'error' in out ? (

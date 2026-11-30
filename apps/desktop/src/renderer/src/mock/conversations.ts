@@ -1197,6 +1197,28 @@ const running = snapshot(
   record('demo-claude-running', { lastOutcome: 'completed', updatedAt: T0 }),
   [
     user('f-u1', '先看看草稿功能还差什么', 20),
+    // 已结束的后台任务：概况 › 后台任务的「N 个已结束 · M 个失败」从这些提示数（docs/ui/overview-tasks.md）
+    {
+      kind: 'notice',
+      id: 'f-n1',
+      level: 'info',
+      text: '后台命令已完成：pnpm test',
+      task: { kind: 'bash', status: 'completed', label: 'pnpm test', summary: '96 个用例通过' },
+    },
+    {
+      kind: 'notice',
+      id: 'f-n2',
+      level: 'warn',
+      text: '后台命令失败：pnpm lint',
+      task: { kind: 'bash', status: 'failed', label: 'pnpm lint', summary: '退出码 1' },
+    },
+    {
+      kind: 'notice',
+      id: 'f-n3',
+      level: 'info',
+      text: '监视任务已结束：监视 PR #128 的检查',
+      task: { kind: 'monitor', status: 'completed', label: '监视 PR #128 的检查', summary: '全部通过' },
+    },
     assistant('f-a1', '还差三件事：会话删除时清理草稿、写满 `localStorage` 的测试、README 里的说明。'),
     stats('f-s1', 'completed', { durationMs: 19_000, models: { 'claude-opus-5-5': opus(4_200, 380, 0.0507, 1) } }),
     user('f-u2', '三件一起做完，测试和文档可以让子智能体并行做', 3, { turnId: RUNNING_TURN }),

@@ -1,7 +1,7 @@
 // 概况 › 后台任务：项目里没停的开发服务（一块一块：状态点、名字、命令、端口胶囊、输出最后一句；没起来的整块淡红，写退出码和错误，
 // 「重新启动」是主按钮），加上这个会话的后台命令和监视任务（任务行就是对话上方那一条，输出就地展开）
-import { useEffect, useState } from 'react'
-import { ExternalLink, RefreshCw, Square, SquareTerminal } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { Check, CheckCheck, ChevronRight, ExternalLink, RefreshCw, Square, SquareTerminal, X } from 'lucide-react'
 import type { BackgroundTask } from '@pixelsky/protocol'
 import { cn, IconButton, useToast } from '@/ui'
 import { isDemo } from '@/data'
@@ -14,6 +14,7 @@ import { portUrl } from '@/features/coding/bottom/portsModel'
 import { useEngineState } from '@/features/engine'
 import { machineOf } from '@/features/machines/store'
 import { TaskStrip } from '@/features/session/live/SessionStrips'
+import { finishedTasks, type FinishedTask } from '@/features/session/live/taskSeen'
 import type { ServiceDefinition } from '../../../../../shared/types/project-tools'
 import { statusKeys } from '../EnvironmentPanel'
 import { openRightTab } from '../workspaceStore'
@@ -63,8 +64,11 @@ export function TasksSection({ sessionId, active }: SectionProps) {
   const restart = (id: string): void => {
     if (!isDemo) run(() => window.pixelsky?.projectTools.restartService(id))
   }
+  // 这个会话已结束的后台任务：任务结束后就不在 tasks 里了，从对话里的结束提示数（taskSeen.ts）
+  const items = useEngineState(s => (active ? s.snapshots[sessionId]?.items : undefined))
+  const finished = useMemo(() => finishedTasks(items), [items])
   const shown = services.filter(s => s.status !== 'stopped')
-  if (!active || !(tasks.length + shown.length)) return null
+  if (!active || !(tasks.length + shown.length + finished.length)) return null
   const running = tasks.length + shown.filter(s => s.status !== 'failed').length
   // 远程机器的端口没有转发到这台电脑，内置浏览器打不开
   const local = machineOf(sessionId) === 'local'
@@ -79,7 +83,9 @@ export function TasksSection({ sessionId, active }: SectionProps) {
       summary={
         failed.length
           ? tr('overview.serviceFailed', { name: failed[0]!.name })
-          : tr('sidebar.tree.running', { count: running })
+          : running
+            ? tr('sidebar.tree.running', { count: running })
+            : tr('overview.tasks.finished', { n: finished.length })
       }
     >
       {shown.map(s => (
@@ -99,7 +105,66 @@ export function TasksSection({ sessionId, active }: SectionProps) {
         tasks={tasks}
         onOpenPort={local ? port => openSessionPage(sessionId, portUrl(port)) : undefined}
       />
+      <Finished list={finished} />
     </Section>
+  )
+}
+
+const FINISHED_ICON = { completed: Check, failed: X, stopped: Square } as const
+const FINISHED_TONE = { completed: 'text-success', failed: 'text-danger', stopped: 'text-fg-faint' } as const
+
+/** 已结束的收成一行：几个结束了、几个失败（标红）；点开看是哪些（docs/ui/overview-tasks.md） */
+function Finished({ list }: { list: FinishedTask[] }) {
+  const [open, setOpen] = useState(false)
+  if (!list.length) return null
+  const failed = list.filter(t => t.status === 'failed').length
+  return (
+    <div data-overview-finished className="[&:not(:first-child)]:mt-1">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="press -mx-1 flex min-h-7 w-[calc(100%+0.5rem)] items-center gap-2 rounded-lg px-1.5 text-left text-meta text-fg-secondary hover:bg-hover"
+      >
+        <CheckCheck size={14} strokeWidth={1.6} className="mx-px shrink-0 text-fg-muted" />
+        <span>{tr('overview.tasks.finished', { n: list.length })}</span>
+        <span className="flex-1" />
+        {failed > 0 && <span className="text-danger">{tr('overview.tasks.failed', { n: failed })}</span>}
+        <ChevronRight
+          size={14}
+          strokeWidth={1.5}
+          className={cn('shrink-0 text-fg-muted transition-transform duration-(--dur-fast)', open && 'rotate-90')}
+        />
+      </button>
+      {open && (
+        <ul className="flex max-h-48 flex-col overflow-y-auto pb-0.5">
+          {list.map(t => {
+            const Icon = FINISHED_ICON[t.status]
+            return (
+              <li key={t.id} className="flex min-h-6 min-w-0 items-center gap-2 pr-0.5 pl-[3px] text-meta">
+                <Icon
+                  size={13}
+                  strokeWidth={t.status === 'stopped' ? 0 : 2}
+                  fill={t.status === 'stopped' ? 'currentColor' : 'none'}
+                  className={cn('mx-px shrink-0', FINISHED_TONE[t.status])}
+                />
+                <span title={t.label} className="max-w-[60%] min-w-0 shrink-0 truncate text-fg">
+                  {t.label}
+                </span>
+                <span title={t.summary} className="min-w-0 flex-1 truncate text-fg-faint">
+                  {t.summary}
+                </span>
+                {t.status !== 'completed' && (
+                  <span className={cn('shrink-0', FINISHED_TONE[t.status])}>
+                    {tr(t.status === 'failed' ? 'overview.tasks.statusFailed' : 'overview.tasks.statusStopped')}
+                  </span>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </div>
   )
 }
 

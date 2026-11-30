@@ -151,4 +151,13 @@ export const overviewMessages = {
   'overview.serviceFailed': { zh: '{name} 没起来', en: '{name} failed to start' },
   'overview.serviceRestart': { zh: '重新启动', en: 'Restart' },
   'overview.thisSessionTasks': { zh: '这个会话的', en: 'This session' },
+  // 概况 › 后台任务：用时和已结束（docs/ui/overview-tasks.md）
+  'overview.tasks.underMinute': { zh: '不到 1 分钟', en: '<1 min' },
+  'overview.tasks.minutes': { zh: '{m} 分钟', en: '{m} min' },
+  'overview.tasks.hours': { zh: '{h} 小时 {m} 分', en: '{h} h {m} min' },
+  'overview.tasks.sinceSeen': { zh: '从应用看到这个任务算起', en: 'Since the app first saw this task' },
+  'overview.tasks.finished': { zh: '{n} 个已结束', en: '{n} finished' },
+  'overview.tasks.failed': { zh: '{n} 个失败', en: '{n} failed' },
+  'overview.tasks.statusFailed': { zh: '失败', en: 'Failed' },
+  'overview.tasks.statusStopped': { zh: '已停止', en: 'Stopped' },
 } as const
