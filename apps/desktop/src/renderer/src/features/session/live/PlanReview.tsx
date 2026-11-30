@@ -1,11 +1,12 @@
 // 计划审阅（docs/ui/plan-review.md）：计划分段显示，选中文字或按段批注；意见写在固定的输入区；可放大成盖住对话窗格的全屏审阅
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import type { PermissionMode } from '@pixelsky/protocol'
 import { useI18n } from '@/i18n/I18nProvider'
 import { IconButton, cn } from '@/ui'
 import { Markdown } from '@/ui/markdown/Markdown'
+import { cssDuration, EASE_OUT, motionEnabled } from '@/ui/motion'
 import { tr } from '../../../i18n/core'
 import { EMPTY_PLAN_DRAFT, noteCount, quoteOf, type PlanDraft, type PlanSection } from './planReviewModel'
 
@@ -42,6 +43,10 @@ interface Editing {
 
 const INPUT =
   'w-full resize-none bg-transparent text-list leading-[1.6] text-fg outline-none field-sizing-content placeholder:text-fg-faint'
+
+// 卡片里的输入区（意见小卡、整体意见）：淡底（全屏审阅的侧栏本身是 wall-tint，所以不用它）、不描边，卡片外框里不再套一圈线；聚焦时换成白底和强调色边
+const FIELD =
+  'border border-transparent bg-subtle transition-colors duration-(--dur-base) focus-within:border-accent-line focus-within:bg-surface'
 
 /** 加一条意见，焦点放到它的输入框里（root 里找：卡片和全屏各有一份） */
 function addNote(e: Editing, root: HTMLElement | null, section: number, quote: string | null): void {
@@ -105,13 +110,13 @@ function PlanSections({ editing, root }: { editing: Editing; root: RefObject<HTM
           key={i}
           data-plan-section={i}
           className={cn(
-            'group relative -ml-3 rounded-r-md border-l-2 py-1 pr-1 pl-3',
+            'group relative -ml-3 rounded-r-md border-l-2 py-1 pr-1 pl-3 transition-colors duration-(--dur-base)',
             noted.has(i) ? 'border-accent' : 'border-transparent',
           )}
         >
           <button
             type="button"
-            className="absolute top-1 right-0 z-[1] rounded-md border border-line bg-surface px-2 py-0.5 text-meta text-fg-muted opacity-0 group-hover:opacity-100 hover:border-line-strong hover:text-fg focus-visible:opacity-100"
+            className="absolute top-1 right-0 z-[1] rounded-md border border-line-card bg-surface px-2 py-0.5 text-meta text-fg-muted opacity-0 transition-[opacity,color,border-color] duration-(--dur-fast) group-hover:opacity-100 hover:border-line-strong hover:text-fg focus-visible:opacity-100"
             onClick={() => addNote(editing, root.current, i, null)}
           >
             {tr('plan.note')}
@@ -125,7 +130,7 @@ function PlanSections({ editing, root }: { editing: Editing; root: RefObject<HTM
             type="button"
             data-plan-float
             style={{ left: float.x, top: float.y }}
-            className="fixed z-50 rounded-lg bg-primary px-2.5 py-1 text-meta font-medium text-primary-fg shadow-menu"
+            className="pop-in fixed z-50 rounded-lg bg-primary px-2.5 py-1 text-meta font-medium text-primary-fg shadow-menu"
             // 不让点按钮清掉选区
             onMouseDown={e => e.preventDefault()}
             onClick={() => {
@@ -152,10 +157,7 @@ function NoteList({ editing, root }: { editing: Editing; root: RefObject<HTMLEle
       {draft.notes.map(n => {
         const s = sections[n.section]
         return (
-          <div
-            key={n.id}
-            className="flex flex-col gap-0.5 rounded-lg border border-line bg-surface py-1.5 pr-1.5 pl-2.5 focus-within:border-accent-line"
-          >
+          <div key={n.id} className={cn(FIELD, 'pop-in flex flex-col gap-0.5 rounded-lg py-1.5 pr-1.5 pl-2.5')}>
             <div className="flex min-w-0 items-baseline gap-1.5 text-meta text-fg-muted">
               <span className="shrink-0 font-semibold text-accent-fg">{s?.title ?? tr('plan.untitled')}</span>
               <button
@@ -198,7 +200,7 @@ function NoteList({ editing, root }: { editing: Editing; root: RefObject<HTMLEle
 function WholeInput({ editing, keys }: { editing: Editing; keys: string }) {
   useI18n()
   return (
-    <div className="rounded-xl border border-line bg-surface px-3 py-2 focus-within:border-accent-line">
+    <div className={cn(FIELD, 'rounded-lg px-3 py-2')}>
       <textarea
         rows={2}
         data-plan-input
@@ -239,6 +241,28 @@ export function PlanReview({
   useEffect(() => {
     if (open) full.current?.focus()
   }, [open])
+  // 关闭时多留一会儿播淡出（§7）：这期间不能点；动画关着直接卸载。不用 ui/Leaving：它收高度、带位移，这一层是绝对定位盖满窗格的
+  const [shown, setShown] = useState(open)
+  if (open && !shown) setShown(true)
+  useLayoutEffect(() => {
+    if (open || !shown) return
+    const el = full.current
+    if (!el || !motionEnabled() || typeof el.animate !== 'function') return setShown(false)
+    const duration = cssDuration('--dur-collapse', 170)
+    const leaving = el.animate(
+      [
+        { opacity: 1, transform: 'none' },
+        { opacity: 0, transform: 'scale(0.985)' },
+      ],
+      { duration, easing: EASE_OUT, fill: 'forwards' },
+    )
+    // 用定时器卸载，不等动画的 finish 事件：窗口不可见（最小化、被挡住）时浏览器不发这个事件，这一层会一直留着
+    const timer = window.setTimeout(() => setShown(false), duration)
+    return () => {
+      window.clearTimeout(timer)
+      leaving.cancel()
+    }
+  }, [open, shown])
   // 关掉全屏：焦点回到卡片的第一个按钮，卡片的快捷键接着能用
   const close = (): void => {
     onClose()
@@ -248,10 +272,7 @@ export function PlanReview({
 
   return (
     <div ref={card} className="flex min-h-0 flex-col">
-      <div
-        data-approval-plan
-        className="max-h-[28vh] min-h-16 overflow-auto rounded-lg border border-line bg-wall-tint px-4 py-2"
-      >
+      <div data-approval-plan className="max-h-[28vh] min-h-16 overflow-auto rounded-lg bg-wall-tint px-4 py-2">
         <PlanSections editing={editing} root={card} />
       </div>
       <p className="mt-1.5 shrink-0 text-label text-fg-faint">{tr('plan.tip')}</p>
@@ -264,14 +285,15 @@ export function PlanReview({
         <WholeInput editing={editing} keys={keys} />
       </div>
 
-      {open &&
+      {shown &&
         host &&
         createPortal(
           <div
             ref={full}
             tabIndex={-1}
+            inert={!open || undefined}
             data-plan-review
-            className="@container absolute inset-0 z-40 flex flex-col bg-surface outline-none"
+            className="fade-in @container absolute inset-0 z-40 flex flex-col bg-surface outline-none"
             onKeyDown={e => {
               if (e.key !== 'Escape' || e.nativeEvent.isComposing) return
               e.preventDefault()
@@ -298,7 +320,7 @@ export function PlanReview({
                   {editing.draft.notes.length ? (
                     <NoteList editing={editing} root={full} />
                   ) : (
-                    <p className="rounded-lg border border-dashed border-line px-3 py-3 text-center text-meta leading-relaxed text-fg-faint">
+                    <p className="rounded-lg bg-subtle px-3 py-3 text-center text-meta leading-relaxed text-fg-faint">
                       {tr('plan.emptyNotes')}
                     </p>
                   )}

@@ -532,7 +532,7 @@ export function ApprovalCard({
               title={planSections.find(s => s.title)?.title ?? translateMessage(request.title)}
             />
           ) : (
-            <div data-approval-plan className={cn(BODY, 'rounded-lg border border-line bg-wall-tint px-4 py-3')}>
+            <div data-approval-plan className={cn(BODY, 'rounded-lg bg-wall-tint px-4 py-3')}>
               <Markdown text={tr('session.live.ApprovalCard.noPlanContent')} />
             </div>
           ))}
