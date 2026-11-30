@@ -40,6 +40,7 @@ export function Leaving({ children }: { children: ReactNode }) {
     animation.onfinish = done
   }, [present])
 
+  if (!present && !leaving) return null
   return (
     // flow-root：卡片的下外边距算进高度，收高度时一起收掉
     <div ref={box} className={leaving ? 'flow-root overflow-hidden' : 'flow-root'} inert={leaving || undefined}>

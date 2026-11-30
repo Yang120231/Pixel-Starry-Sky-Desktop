@@ -704,12 +704,21 @@ function LiveSessionView({
                               snapshot={snapshot}
                               footer={
                                 // shortcut: 规格写在最后一轮的过程上方，这里放在对话末尾（离输入框近，不用改分块），有人觉得不明显再挪
-                                (inlinePlan || thinkingNote) && (
-                                  <>
-                                    {thinkingNote}
-                                    {inlinePlan && <InlinePlan plan={inlinePlan} working={fullProgress.working} />}
-                                  </>
-                                )
+                                <>
+                                  {thinkingNote}
+                                  {inlinePlan && <InlinePlan plan={inlinePlan} working={fullProgress.working} />}
+                                  {/* 「下一步」框跟着对话走，在最后一轮的后面（docs/ui/next-step.md）；回答后收起（motion-v2.md §5） */}
+                                  <Leaving>
+                                    {nextStep && !activeAsyncQuestion && sessionId && !snapshot?.pending.length && (
+                                      <NextStepCard
+                                        key={nextStep.itemId}
+                                        active={nextStep}
+                                        onSubmit={replyFromCard}
+                                        onDismiss={itemId => saveDismissedAsyncQuestion(sessionId, itemId)}
+                                      />
+                                    )}
+                                  </Leaving>
+                                </>
                               }
                               divider={branchStart ? { beforeItemId: branchStart, node: <BranchStartDivider /> } : null}
                               header={
@@ -802,19 +811,6 @@ function LiveSessionView({
                             saveDismissedAsyncQuestion(sessionId, itemId)
                           }}
                           onEscape={() => focusComposer(composerDraftKey(draftKey, composer))}
-                        />
-                      )}
-                    </Leaving>
-                    {/* 卡片离场（docs/ui/motion-v2.md §5） */}
-                    <Leaving>
-                      {nextStep && !activeAsyncQuestion && sessionId && !snapshot?.pending.length && (
-                        <NextStepCard
-                          key={nextStep.itemId}
-                          active={nextStep}
-                          onSubmit={replyFromCard}
-                          onDismiss={itemId => {
-                            saveDismissedAsyncQuestion(sessionId, itemId)
-                          }}
                         />
                       )}
                     </Leaving>

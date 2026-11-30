@@ -7,7 +7,7 @@ import type { ActiveNextStep } from './asyncQuestionModel'
 
 /**
  * 「下一步」框（docs/ui/next-step.md）：AI 这一轮结束时用 wrap_up 工具给的总结、一个问题和 1–2 个回复按钮，
- * 和异步提问卡放在同一个位置（输入框上方）。点按钮等于替用户发这句话；第一个按钮是 AI 推荐的。
+ * 放在对话末尾、这一轮的改动卡片和用时后面（像 Claude 桌面版那样跟着对话走）。点按钮等于替用户发这句话；第一个按钮是 AI 推荐的。
  */
 export function NextStepCard({
   active,
@@ -37,7 +37,7 @@ export function NextStepCard({
       aria-live="polite"
       data-next-step={active.itemId}
       // 强描边和菜单阴影留给审批卡（docs/ui/border-transitions.md §2.3）；这张卡不催人，用卡片的轻描边，免得和输入框叠成两层重边
-      className="pop-in mb-3 shrink-0 rounded-xl border border-line-card bg-surface px-4 py-3"
+      className="conversation-message pop-in rounded-xl border border-line-card bg-surface px-4 py-3"
     >
       <div className="flex items-center gap-1.5 text-label text-fg-muted">
         <ArrowRightCircle size={14} strokeWidth={1.5} className="shrink-0" />
