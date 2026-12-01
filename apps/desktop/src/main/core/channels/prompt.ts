@@ -844,7 +844,8 @@ export function flowRefinePrompt(input: {
   locale: Locale
   from: string
   text: string
-  steps: { title: string; member: string; deps: number[]; kind: string }[]
+  template?: string | null
+  steps: { title: string; goal?: string | null; role?: string | null; member: string; deps: number[]; kind: string }[]
   brief: FlowBriefInput | null
   /** 带了图片 / 文件（这里只转文字） */
   attached?: boolean
@@ -852,7 +853,7 @@ export function flowRefinePrompt(input: {
   const steps = input.steps
     .map(
       (s, i) =>
-        `${i + 1}. ${s.title} · ${s.member}${s.deps.length ? ` · deps ${s.deps.join(',')}` : ''}${s.kind !== 'work' ? ` · ${s.kind}` : ''}`,
+        `${i + 1}. ${s.title} · ${s.member}${s.role ? ` · ${s.role}` : ''}${s.deps.length ? ` · deps ${s.deps.join(',')}` : ''}${s.kind !== 'work' ? ` · ${s.kind}` : ''}${s.goal ? ` — ${s.goal}` : ''}`,
     )
     .join('\n')
   const brief = briefText(input.brief, input.locale)
@@ -862,18 +863,20 @@ export function flowRefinePrompt(input: {
       input.attached
         ? '(They also attached images or files; read them with the attachment_read tool if you need them.)'
         : '',
+      input.template ? `Current template: ${input.template}` : '',
       `Current steps:\n${steps || '(none)'}`,
       brief ? `Current ${brief}` : '',
-      'If this adds details or asks for changes, update the plan: call task_done again with the complete steps and brief (facts gets what was just decided). Change only what they asked for and keep the rest, including edits they made on the card. Do not ask new questions. Then reply in one or two lines with what changed. If it does not change the proposal (just chat or a question), only reply; do not call task_done. Do not start the work.',
+      'If this adds details or asks for changes, update the plan: call task_done again with the complete template (research, changes, review; or steps with goal on each step if you cannot use a template) and brief (facts gets what was just decided). Change only what they asked for and keep the rest, including edits they made on the card. Do not ask new questions. Then reply in one or two lines with what changed. If it does not change the proposal (just chat or a question), only reply; do not call task_done. Do not start the work.',
     ]
       .filter(Boolean)
       .join('\n\n')
   return [
     `${input.from} 在频道里接着说（关于你拆的提案，现在还没开工）：\n${quote(input.text)}`,
     input.attached ? '（还带了图片或文件；需要的话用 attachment_read 工具读）' : '',
+    input.template ? `现在的模板：${input.template}` : '',
     `现在的步骤：\n${steps || '（还没有）'}`,
     brief ? `现在的${brief}` : '',
-    '如果这是在补充细节或要你改，就更新计划：再调用一次 task_done，交回完整的 steps 和 brief（刚定下的写进 facts）。只改用户要改的，其余照旧，包括用户在卡上改过的分工；不要再提新问题。然后在回复里用一两句说改了什么。如果和计划无关（闲聊、提问），只在回复里回答，不要调用 task_done。不要开始干活。',
+    '如果这是在补充细节或要你改，就更新计划：再调用一次 task_done，交回完整的 template（research、changes、review；不用模板时在 steps 每项写上 goal）和 brief（刚定下的写进 facts）。只改用户要改的，其余照旧，包括用户在卡上改过的分工；不要再提新问题。然后在回复里用一两句说改了什么。如果和计划无关（闲聊、提问），只在回复里回答，不要调用 task_done。不要开始干活。',
   ]
     .filter(Boolean)
     .join('\n\n')
@@ -883,8 +886,8 @@ export function flowRefinePrompt(input: {
 export function flowAnswersPrompt(locale: Locale, items: { q: string; a: string }[]): string {
   const list = items.map((x, i) => `${i + 1}. ${x.q}\n   ${en(locale) ? 'Answer' : '回答'}: ${x.a}`).join('\n')
   return en(locale)
-    ? `The user answered your questions:\n${list}\n\nNow deliver the complete plan in one go with task_done (steps and brief, facts include these answers). Do not ask again.`
-    : `用户回答了你的问题：\n${list}\n\n现在用 task_done 一次交出完整计划（steps 和 brief，facts 里带上这些回答）。不要再问。`
+    ? `The user answered your questions:\n${list}\n\nNow deliver the complete plan in one go with task_done (template, research, changes, review and brief, facts include these answers). Do not ask again.`
+    : `用户回答了你的问题：\n${list}\n\n现在用 task_done 一次交出完整计划（template、research、changes、review 和 brief，facts 里带上这些回答）。不要再问。`
 }
 
 /** 别的成员问过来的问题（发给被问的成员） */
