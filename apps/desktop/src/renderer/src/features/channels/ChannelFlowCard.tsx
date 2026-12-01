@@ -1175,14 +1175,19 @@ function BriefSection({
   const picked = brief.facts.filter(f => f.suggested)
   const mine = brief.facts.length - picked.length
   const planner = membersById.get(picked[0]?.by ?? '')?.name ?? '?'
-  // 「行」过的建议：记在本机（只管这张卡的提示收起来，不改计划）
-  const seenKey = `flow-brief-seen:${message.id}:${picked.map(f => f.k).join('|')}`
-  const [seen, setSeen] = useState(() => localStorage.getItem(seenKey) === '1')
+  // 「行」过的建议：一件一件记在本机（存当时的结论，结论变了要重新看；只管提示收起来，不改计划）
+  const seenKey = (k: string) => `flow-brief-seen:${message.id}:${k}`
+  const [seenV, setSeenV] = useState<Record<string, string | null>>(() =>
+    Object.fromEntries(picked.map(f => [f.k, localStorage.getItem(seenKey(f.k))])),
+  )
+  const isSeen = (f: { k: string; v: string }) => seenV[f.k] === f.v
+  const seen = picked.every(isSeen)
   const [changing, setChanging] = useState<string | null>(null)
   const [note, setNote] = useState('')
-  const okAll = () => {
-    localStorage.setItem(seenKey, '1')
-    setSeen(true)
+  const ok = (f: { k: string; v: string }) => {
+    localStorage.setItem(seenKey(f.k), f.v)
+    setSeenV(m => ({ ...m, [f.k]: f.v }))
+    if (changing === f.k) setChanging(null)
   }
   // 「改」：在频道里说一句，拟计划的成员按它改计划（和你直接在频道里补充一样，不用 @）
   const sendChange = (k: string) => {
@@ -1213,21 +1218,25 @@ function BriefSection({
               <div key={f.k} className="flex flex-col gap-1">
                 <div className="flex min-w-0 items-center gap-2 text-meta">
                   <span className="shrink-0 text-fg-muted">{f.k}</span>
-                  <span className="min-w-0 flex-1 break-words text-fg">{f.v}</span>
-                  {editable && (
-                    <>
-                      <Button className="h-6 shrink-0 px-2" onClick={okAll}>
-                        {tr('channels.report.ok')}
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        className="h-6 shrink-0 px-2"
-                        aria-label={tr('channels.report.changeLabel', { k: f.k })}
-                        onClick={() => setChanging(c => (c === f.k ? null : f.k))}
-                      >
-                        {tr('channels.report.change')}
-                      </Button>
-                    </>
+                  <span className={`min-w-0 flex-1 break-words ${isSeen(f) ? 'text-fg-muted' : 'text-fg'}`}>{f.v}</span>
+                  {isSeen(f) ? (
+                    <Check size={13} strokeWidth={2} className="shrink-0 text-success" />
+                  ) : (
+                    editable && (
+                      <>
+                        <Button className="h-6 shrink-0 px-2" onClick={() => ok(f)}>
+                          {tr('channels.report.ok')}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          className="h-6 shrink-0 px-2"
+                          aria-label={tr('channels.report.changeLabel', { k: f.k })}
+                          onClick={() => setChanging(c => (c === f.k ? null : f.k))}
+                        >
+                          {tr('channels.report.change')}
+                        </Button>
+                      </>
+                    )
                   )}
                 </div>
                 {changing === f.k && (
