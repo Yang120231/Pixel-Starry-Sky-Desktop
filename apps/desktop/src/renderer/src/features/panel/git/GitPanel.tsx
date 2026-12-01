@@ -610,6 +610,7 @@ function GitBody({ target, demo, active }: { target: WorkspaceRef; demo: boolean
         <GitStackedDiff
           sections={sections}
           revision={stamp}
+          workspaceKey={workspaceKey}
           load={(file, area) =>
             demo
               ? Promise.resolve(demoData().git.diff(file.path))
