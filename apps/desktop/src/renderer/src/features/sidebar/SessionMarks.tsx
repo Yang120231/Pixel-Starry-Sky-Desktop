@@ -19,7 +19,8 @@ import {
   Wallet,
   type LucideIcon,
 } from 'lucide-react'
-import { Dot, Spinner, cn } from '@/ui'
+import type { EngineId } from '@pixelsky/protocol'
+import { Dot, RunIcon, Spinner, cn } from '@/ui'
 import { StatusDot } from '@/features/session/live/StatusDot'
 import { sidebarRemaining } from '@/features/session/live/limitModel'
 import type { SessionPr } from '../../../../shared/types/session-status'
@@ -110,13 +111,17 @@ export function StatusGlyph({
   pr = null,
   size = 15,
   ring = 'ring-sidebar',
+  engine = null,
 }: {
   kind: StatusKind
   pr?: SessionPr | null
   size?: number
   ring?: string
+  /** 运行中的会话用的引擎：知道就显示它的标志在动（docs/ui/running-icons.md），不知道还是方块 */
+  engine?: EngineId | null
 }) {
-  if (kind === 'running') return <Spinner size={11} className="text-active!" />
+  if (kind === 'running')
+    return engine ? <RunIcon kind="think" engine={engine} size={12} /> : <Spinner size={11} className="text-active!" />
   if (kind === 'unread') return <Dot tone="accent" size={7} />
   const { icon: Icon, tone } = kind === 'pr' || kind === 'pr-conflict' ? prFor(kind, pr) : ICON[kind]!
   return (
@@ -139,12 +144,21 @@ const prFor = (kind: StatusKind, pr: SessionPr | null): { icon: LucideIcon; tone
  * 项目里对话的状态（docs/ui/sidebar-styles.md「大文件夹」版、docs/ui/sidebar-status-icons.md §2）：挂在项目文件夹图标正下方，
  * 外面的 SessionItem 负责绝对定位（行左边 5px 起、14px 宽，不占标题的位置）和悬停卡。一格只放一个：先后见 statusOf
  */
-export function SessionStatusMark({ status, ring }: { status: SessionStatus; ring?: string }) {
+export function SessionStatusMark({
+  status,
+  ring,
+  engine = null,
+}: {
+  status: SessionStatus
+  ring?: string
+  /** 运行中时显示这个引擎的标志（docs/ui/running-icons.md） */
+  engine?: EngineId | null
+}) {
   const kind = status.mark
   if (!kind) return null
   return (
     <span data-session-mark={kind} className="flex items-center justify-center">
-      <StatusGlyph kind={kind} pr={status.pr} ring={ring} />
+      <StatusGlyph kind={kind} pr={status.pr} ring={ring} engine={engine} />
     </span>
   )
 }

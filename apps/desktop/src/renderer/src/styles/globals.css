@@ -1803,10 +1803,190 @@ button:is(:hover, :focus-visible) > [data-nav-shortcut] {
     mask-position: calc((var(--pixel-w) + 2px) * var(--pixel-n) * -1) 0;
   }
 }
+/*
+ * 运行中的图标（docs/ui/running-icons.md，ui/RunIcon.tsx）：思考 = 引擎标志在动，其余 = 这件事的图标加一个小动作。
+ * 只动 transform / opacity：在合成线程上跑，主线程不用每帧重算样式。实测侧栏 16 个标志（docs/ui/running-icons.md §5）：
+ * 这样画主线程约 5ms/s；改成不进合成层的 stroke / fill 透明度反而要 90ms/s（平滑时 400ms/s），还只能一步一步跳。
+ * 代价是每个在动的图标一个合成层：.run-engine 加 contain: paint，不让后面的内容跟着多开「重叠」层（44 层 → 25 层）。
+ * 省电档（没有 data-perf='smooth'）一步一步跳，少重绘，同 .animate-spin。
+ */
+.run-engine {
+  /* 留 1px：上下跳的标志不被 contain 裁掉 */
+  margin: -1px;
+  padding: 1px;
+  contain: paint;
+}
+.run-engine > svg {
+  transform-origin: center;
+}
+/* Claude 的星芒本来就是一格一格转的，两档一样 */
+.run-engine[data-engine='claude'] > svg {
+  animation: run-spin 1.6s steps(8, end) infinite;
+}
+.run-engine[data-engine='codex'] > svg {
+  animation: run-spin 4s steps(24, end) infinite;
+}
+.run-engine:is([data-engine='omp'], [data-engine='antigravity'], [data-engine='dot']) > svg {
+  animation: run-bob 1.2s steps(6, end) infinite;
+}
+/* 像素星空：P 不动，右上角的星闪（坐标同 ui/EngineIcon.tsx 的 PIXEL_MARK） */
+.run-engine[data-engine='pixel'] > svg > :last-child {
+  transform-box: view-box;
+  transform-origin: 34px 5.25px;
+  animation: run-twinkle 1.3s steps(8, end) infinite;
+}
+/* lucide 图标：按形状的先后选中某一笔，图标换了要跟着改 */
+svg[data-run='terminal'] > :first-child,
+svg[data-run='square-terminal'] > :nth-child(2) {
+  animation: run-blink 1s steps(1, end) infinite;
+}
+svg[data-run='terminal'] > :last-child {
+  animation: run-nudge 1s steps(4, end) infinite;
+}
+svg[data-run='lines'] > :nth-child(n + 3) {
+  animation: run-line 1.2s steps(6, end) infinite;
+}
+svg[data-run='lines'] > :nth-child(4) {
+  animation-delay: 0.2s;
+}
+svg[data-run='lines'] > :nth-child(5) {
+  animation-delay: 0.4s;
+}
+svg[data-run='pen'] > :last-child {
+  animation: run-write 1.1s steps(8, end) infinite;
+}
+svg[data-run='search'] {
+  animation: run-orbit 1.8s steps(12, end) infinite;
+}
+svg[data-run='globe'] > :nth-child(2) {
+  transform-origin: 12px 12px;
+  animation: run-globe 1.8s steps(10, end) infinite;
+}
+svg[data-run='bot'] {
+  animation: run-bob 1.4s steps(6, end) infinite;
+}
+svg[data-run='bot'] > :nth-last-child(-n + 2) {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: run-eye 2.8s steps(28, end) infinite;
+}
+/* 流畅档（插电、最近不卡，features/layout/perfTier.ts）：平滑地动 */
+:root[data-perf='smooth'] .run-engine[data-engine='codex'] > svg {
+  animation-timing-function: linear;
+}
+:root[data-perf='smooth']
+  :is(
+    .run-engine:is([data-engine='omp'], [data-engine='antigravity'], [data-engine='dot']) > svg,
+    .run-engine[data-engine='pixel'] > svg > :last-child,
+    svg[data-run='terminal'] > :last-child,
+    svg[data-run='lines'] > :nth-child(n + 3),
+    svg[data-run='pen'] > :last-child,
+    svg[data-run='search'],
+    svg[data-run='globe'] > :nth-child(2),
+    svg[data-run='bot'],
+    svg[data-run='bot'] > :nth-last-child(-n + 2)
+  ) {
+  animation-timing-function: ease-in-out;
+}
+@keyframes run-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes run-bob {
+  50% {
+    transform: translateY(-8%);
+  }
+}
+@keyframes run-twinkle {
+  50% {
+    transform: scale(0.45) rotate(45deg);
+    opacity: 0.5;
+  }
+}
+@keyframes run-blink {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes run-nudge {
+  50% {
+    transform: translateX(1.2px);
+  }
+}
+@keyframes run-line {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+@keyframes run-write {
+  25% {
+    transform: translate(1.6px, -1.2px);
+  }
+  50% {
+    transform: translate(3px, 0.4px);
+  }
+  75% {
+    transform: translate(1.2px, 1px);
+  }
+}
+@keyframes run-orbit {
+  0%,
+  100% {
+    transform: translate(0, -8%);
+  }
+  25% {
+    transform: translate(8%, 0);
+  }
+  50% {
+    transform: translate(0, 8%);
+  }
+  75% {
+    transform: translate(-8%, 0);
+  }
+}
+@keyframes run-globe {
+  50% {
+    transform: scaleX(0.12);
+  }
+}
+@keyframes run-eye {
+  0%,
+  88%,
+  100% {
+    transform: scaleY(1);
+  }
+  94% {
+    transform: scaleY(0.1);
+  }
+}
+/* 关了动画：图标不动；引擎标志改成运行中的橙色（不动时光看标志分不出在不在跑） */
+:root[data-motion='off'] :is(.run-engine svg, .run-engine svg *, svg[data-run], svg[data-run] *) {
+  animation: none;
+}
+:root[data-motion='off'] .run-engine > svg {
+  color: var(--active);
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-motion='system'] :is(.run-engine svg, .run-engine svg *, svg[data-run], svg[data-run] *) {
+    animation: none;
+  }
+  :root[data-motion='system'] .run-engine > svg {
+    color: var(--active);
+  }
+}
 :root[data-window-idle]
   :is(
     .animate-spin,
     .pixel-spinner > b,
+    .run-engine svg,
+    .run-engine svg *,
+    svg[data-run],
+    svg[data-run] *,
     .animate-pulse,
     .effort-max,
     .effort-ultra,

@@ -1,6 +1,7 @@
 // 运行中突出「现在在干什么」（docs/ui/conversation-concise.md §7）：纯函数，TurnProcess、LiveTranscript 和测试共用。
 // 只看对话里已有的条目，不猜引擎下一步要干什么（没有「准备调用工具」这类信号前，等待时只说看结果 / 准备下一步 / 思考）。
 import type { Item } from '@pixelsky/protocol'
+import type { RunKind } from '@/ui/RunIcon'
 import { tr, type TranslationKey } from '../../../i18n/core'
 
 export type StepItem = Extract<Item, { kind: 'command' | 'file_change' | 'tool' | 'reasoning' }>
@@ -216,6 +217,18 @@ export function liveStatus(items: readonly Item[]): LiveStatus {
   const step = currentStep(items)
   if (step) return { ...liveStep(step.item), more: step.more }
   return { verb: tr(`session.wait.${waitingFor(items)}`), object: null, more: 0 }
+}
+
+/** 状态行的图标（docs/ui/running-icons.md）：和 liveStatus 同一套先后；思考、写回复、在等、认不出的工具都算 think */
+export function liveIcon(items: readonly Item[]): RunKind {
+  const last = items[items.length - 1]
+  if (last?.kind === 'assistant' && last.status === 'running' && last.text.trim()) return 'think'
+  const item = currentStep(items)?.item
+  if (item?.kind === 'command') return 'command'
+  if (item?.kind === 'file_change') return 'edit'
+  if (item?.kind !== 'tool') return 'think'
+  if (item.tool === 'read' || item.tool === 'search' || item.tool === 'web') return item.tool
+  return item.tool === 'task' ? 'agent' : 'think'
 }
 
 /**

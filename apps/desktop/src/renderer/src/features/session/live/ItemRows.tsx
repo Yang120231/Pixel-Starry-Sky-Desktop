@@ -32,7 +32,7 @@ import {
 } from 'lucide-react'
 import type { FileChange, Item, ItemReview, ItemStatus, ToolKind } from '@pixelsky/protocol'
 import { withoutShownImagePlaceholders } from '@pixelsky/protocol'
-import { CopyButton, DiffStat, IconButton, cn, useToast } from '@/ui'
+import { CopyButton, DiffStat, IconButton, cn, runMotion, useToast } from '@/ui'
 import { DiffView } from '@/ui/code/DiffView'
 import { CommandText } from '@/ui/code/CommandText'
 import { hasWrapperExtra } from './commandWrapper'
@@ -558,6 +558,7 @@ function RunningIcon({ icon: Icon, status }: { icon: LucideIcon; status: ItemSta
       <Icon
         size={15}
         strokeWidth={1.5}
+        data-run={look.pulse ? runMotion(Icon) : undefined}
         className={cn('shrink-0', status === 'running' ? 'text-active' : 'text-fg-muted')}
       />
     </>

@@ -5,6 +5,7 @@ import {
   TURN_CLOCK_MS,
   clockText,
   currentStep,
+  liveIcon,
   liveStatus,
   liveStep,
   noteReviewRetry,
@@ -152,6 +153,18 @@ describe('状态行：动作 + 对象', () => {
     expect(liveStatus([user('u')])).toEqual({ verb: '正在思考…', object: null, more: 0 })
     expect(liveStatus([user('u'), run('c1')])).toMatchObject({ verb: '正在看结果…' })
     expect(liveStatus([user('u'), run('c1'), say('a')])).toMatchObject({ verb: '正在准备下一步…' })
+  })
+
+  it('状态行的图标：在跑的一步是什么就是什么，思考、写回复、在等、认不出的工具都算 think', () => {
+    expect(liveIcon([user('u'), run('c', 'running')])).toBe('command')
+    expect(liveIcon([user('u'), edit('f', ['a.ts'], 'running')])).toBe('edit')
+    expect(liveIcon([user('u'), tool('t', 'read', 'running')])).toBe('read')
+    expect(liveIcon([user('u'), tool('t', 'search', 'running')])).toBe('search')
+    expect(liveIcon([user('u'), tool('t', 'task', 'running')])).toBe('agent')
+    expect(liveIcon([user('u'), tool('t', 'other', 'running')])).toBe('think')
+    expect(liveIcon([user('u'), think('r', 'running')])).toBe('think')
+    expect(liveIcon([user('u'), run('c1')])).toBe('think')
+    expect(liveIcon([user('u'), tool('a1', 'task', 'running'), say('a', '改好了', 'running')])).toBe('think')
   })
 })
 

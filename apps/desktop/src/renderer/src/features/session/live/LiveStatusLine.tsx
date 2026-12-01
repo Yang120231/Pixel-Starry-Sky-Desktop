@@ -4,16 +4,17 @@ import { tr } from '../../../i18n/core'
 // 代替以前「执行」行写动作、底部另写「正在思考…」两处轮流出现。点一下展开 / 收起这一轮的「执行」详情
 import { useMemo } from 'react'
 import { ChevronRight } from 'lucide-react'
-import type { Item } from '@pixelsky/protocol'
-import { Spinner, cn } from '@/ui'
+import type { EngineId, Item } from '@pixelsky/protocol'
+import { RunIcon, cn } from '@/ui'
 import { formatDuration } from './agentTrace'
-import { clockText, liveStatus, turnElapsed, turnWindow } from './currentStep'
+import { clockText, liveIcon, liveStatus, turnElapsed, turnWindow } from './currentStep'
 import { useNow } from './stepClock'
 
 export function LiveStatusLine({
   items,
   turnId,
   fold,
+  engine = null,
 }: {
   /** 对话里的全部条目（这里自己取最后一轮） */
   items: readonly Item[]
@@ -21,6 +22,8 @@ export function LiveStatusLine({
   turnId: string | null
   /** 这一轮有「执行」块时给出展开状态和切换；没有可展开的内容时为 null，行末不画 › */
   fold: { open: boolean; toggle: () => void } | null
+  /** 这个会话的引擎：思考时显示它的标志（docs/ui/running-icons.md） */
+  engine?: EngineId | null
 }) {
   useI18n()
   const turn = useMemo(() => turnWindow(items, turnId), [items, turnId])
@@ -30,7 +33,7 @@ export function LiveStatusLine({
   const text = status.object ? `${status.verb} ${status.object}` : status.verb
   const body = (
     <>
-      <Spinner size={13} />
+      <RunIcon kind={liveIcon(turn.items)} engine={engine} size={13} />
       <span className={cn('text-fg-secondary', status.object ? 'shrink-0' : 'min-w-0 truncate')}>{status.verb}</span>
       {status.object && (
         <span className="min-w-0 truncate font-mono text-meta text-fg-secondary" title={status.object}>

@@ -1194,7 +1194,14 @@ export function LiveTranscript({
                       }}
                       jump={jump}
                     >
-                      {showLive && <LiveStatusLine items={visible} turnId={snapshot.turnId} fold={liveFold} />}
+                      {showLive && (
+                        <LiveStatusLine
+                          items={visible}
+                          turnId={snapshot.turnId}
+                          engine={snapshot.record.engine}
+                          fold={liveFold}
+                        />
+                      )}
                     </RunningChangesRow>
                   )}
                 </div>

@@ -4,6 +4,7 @@ import { cn } from '@/ui'
 import { SessionMarks, SessionStatusMark, StatusLabel, ringOf } from './SessionMarks'
 import { StatusHover } from './SessionStatusCard'
 import { useRowStatus } from './useRowStatus'
+import { useEngineState } from '@/features/engine'
 import type { SessionCard, SessionLane } from '@/features/board/sessionLanes'
 import { LANE_LABEL, LANE_TONE } from './RunStatusPill'
 import type { Session } from '@/data'
@@ -47,6 +48,14 @@ export function SessionItem({
   const named = useSessionChannel(session.id)
   const channel = inChannel ? null : named
   const status = useRowStatus(session.id, { card, running, unread })
+  // 运行中的图标用这个会话的引擎标志（docs/ui/running-icons.md）：会话列表里有就用列表的，演示模式只有快照
+  const engine = useEngineState(s =>
+    running
+      ? (s.sessions.find(x => x.record.id === session.id)?.record.engine ??
+        s.snapshots[session.id]?.record.engine ??
+        null)
+      : null,
+  )
   const ring = ringOf(selected)
   return (
     <SessionRow
@@ -81,7 +90,7 @@ export function SessionItem({
         card={card}
         className="absolute left-[5px] flex w-3.5 items-center justify-center"
       >
-        {status.mark && <SessionStatusMark status={status} ring={ring} />}
+        {status.mark && <SessionStatusMark status={status} ring={ring} engine={engine} />}
       </StatusHover>
       {!!session.branch?.depth && (
         <span
