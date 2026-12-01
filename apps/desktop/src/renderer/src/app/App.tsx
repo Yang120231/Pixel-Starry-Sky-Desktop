@@ -58,7 +58,7 @@ const CHANNEL_CENTER_MIN = 360
 /** 任务看板最窄：再窄就横向滚动（每列最窄 260px） */
 const BOARD_MIN_WIDTH = 560
 const CHANNEL_MEMBERS_WIDTH = 300
-const MEMBERS_KEY = 'pixelsky.channels.members-open'
+const MEMBERS_KEY = 'pixelsky.channels.members-open.v2'
 function fitsChannels(sidebarOpen: boolean, sidebarWidth: number): boolean {
   return (
     (sidebarOpen ? sidebarWidth : 0) + CHANNEL_LIST_WIDTH + CHANNEL_CENTER_MIN + CHANNEL_MEMBERS_WIDTH <=
@@ -137,9 +137,9 @@ export function App() {
   const sidebarWidth = Math.min(preferredSidebarWidth, sidebarMax)
   const [membersOpen, setMembersOpen] = useState(() => {
     try {
-      return localStorage.getItem(MEMBERS_KEY) !== 'false'
+      return localStorage.getItem(MEMBERS_KEY) === 'true'
     } catch {
-      return true
+      return false
     }
   })
   // 放不下时成员面板自动隐藏，偏好不变
