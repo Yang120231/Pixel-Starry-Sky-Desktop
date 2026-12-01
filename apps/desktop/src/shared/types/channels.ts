@@ -510,9 +510,13 @@ export type FlowStepSettings = Partial<Pick<SessionSettings, 'model' | 'effort' 
 /** 一步交付的内容（task_done） */
 export interface FlowResult {
   summary: string
+  /** 要点，一条一句（task_done 的 points）；细节多时 summary 只写一两句，展开的放这里 */
+  points?: string[]
   files: string[]
   /** 还没做完、没验证到的（task_done 的 open） */
   open?: string[]
+  /** 要用户拍板的事（task_done 的 decide），回执上排在「没做完」前面 */
+  decide?: string[]
   /** 审查步骤：通过 / 打回 */
   verdict?: 'pass' | 'reject'
   issues?: string[]

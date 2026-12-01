@@ -4057,7 +4057,8 @@ export class Channels {
       member: this.nameOf(s.memberId),
       summary: s.result?.summary ?? '',
       files: s.result?.files ?? [],
-      open: s.result?.open ?? [],
+      points: s.result?.points ?? [],
+      open: [...(s.result?.decide ?? []), ...(s.result?.open ?? [])],
     }
   }
 
@@ -4660,7 +4661,9 @@ export class Channels {
     const result: FlowResult = {
       summary: done.summary,
       files: done.files.length ? done.files : changedFiles(run),
+      ...(done.points?.length ? { points: done.points } : {}),
       ...(done.open?.length ? { open: done.open } : {}),
+      ...(done.decide?.length ? { decide: done.decide } : {}),
       ...(done.verdict ? { verdict: done.verdict, issues: done.issues ?? [] } : {}),
     }
     this.store.runs.set(run.taskId, { ...run, ask: undefined, answer: undefined, reminded: undefined })
@@ -4791,8 +4794,12 @@ export class Channels {
         : []
     const { files, dropped } = this.workFiles(run, step ?? null, list(args.files, 50, 300))
     const done: NonNullable<TaskRun['done']> = { summary: summary.slice(0, 2000), files }
+    const points = list(args.points, 8, 300)
+    if (points.length) done.points = points
     const open = list(args.open, 10, 300)
     if (open.length) done.open = open
+    const decide = list(args.decide, 6, 300)
+    if (decide.length) done.decide = decide
     if (step?.kind === 'review') {
       if (args.verdict !== 'pass' && args.verdict !== 'reject')
         throw new Error('审查步骤要写 verdict：pass（通过）或 reject（打回）')
