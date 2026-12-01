@@ -30,6 +30,7 @@ import type { ChannelFlow, FlowStep } from '../../../../shared/types/channels'
 import { FLOW_MAX_STEPS, removePlan } from '../../../../shared/channels/flowEdit'
 import { MemberAvatar } from './ChannelMessage'
 import { ActivityLines } from './ActivityLines'
+import { TaskChanges } from './TaskChanges'
 import { activityView, taskElapsed } from './taskActivity'
 import { durText, usageBreakdownTitle, usageText, usageTotalTokens } from './format'
 import { formatTokens } from '@/features/usage/format'
@@ -1308,6 +1309,8 @@ function StepSummary({
   useI18n()
   const { step, reviews } = node
   const task = step.taskId ? taskOf.get(step.taskId) : undefined
+  const [showChanges, setShowChanges] = useState(false)
+  const canShowChanges = !!(task?.copy && task.sessionId && !task.copyRemoved)
   const view = task ? activityView(task) : null
   const { up, down } = neighbours(nodes, step.id)
   const result = step.result
@@ -1336,13 +1339,14 @@ function StepSummary({
     return go ? [{ ...p, go }] : []
   })
   return createPortal(
-    <div
-      className="fixed inset-0 z-[70] bg-scrim"
-      onMouseDown={e => {
-        if (e.target === e.currentTarget) onClose()
-      }}
-      onKeyDown={e => e.key === 'Escape' && onClose()}
-    >
+    <>
+      <div
+        className="fixed inset-0 z-[70] bg-scrim"
+        onMouseDown={e => {
+          if (e.target === e.currentTarget) onClose()
+        }}
+        onKeyDown={e => e.key === 'Escape' && onClose()}
+      >
       <aside
         role="dialog"
         aria-modal="true"
@@ -1530,23 +1534,42 @@ function StepSummary({
             </Section>
           )}
 
-          {step.taskId && (
-            <button
-              type="button"
-              onClick={() => {
-                jump(step.taskId)
-                onClose()
-              }}
-              className="press mt-3 inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-meta text-accent-fg hover:bg-hover"
-            >
-              <Inbox size={13} strokeWidth={1.75} />
-              {tr('channels.canvas.jump')}
-              <ChevronRight size={13} strokeWidth={1.75} />
-            </button>
+          {(step.taskId || canShowChanges) && (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              {step.taskId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    jump(step.taskId)
+                    onClose()
+                  }}
+                  className="press inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-meta text-accent-fg hover:bg-hover"
+                >
+                  <Inbox size={13} strokeWidth={1.75} />
+                  {tr('channels.canvas.jump')}
+                  <ChevronRight size={13} strokeWidth={1.75} />
+                </button>
+              )}
+              {canShowChanges && (
+                <button
+                  type="button"
+                  onClick={() => setShowChanges(true)}
+                  className="press inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-meta text-accent-fg hover:bg-hover"
+                >
+                  <FileText size={13} strokeWidth={1.75} />
+                  {tr('channels.land.changes')}
+                  <ChevronRight size={13} strokeWidth={1.75} />
+                </button>
+              )}
+            </div>
           )}
         </div>
       </aside>
-    </div>,
+    </div>
+      {showChanges && canShowChanges && task?.copy && task.sessionId && (
+        <TaskChanges sessionId={task.sessionId} base={task.copy.baseCommit} onClose={() => setShowChanges(false)} />
+      )}
+    </>,
     document.body,
   )
 }
