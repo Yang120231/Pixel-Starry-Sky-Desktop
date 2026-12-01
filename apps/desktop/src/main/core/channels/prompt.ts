@@ -785,7 +785,7 @@ export function flowPlanPrompt(input: {
     return [
       `In the channel #${input.channel}, the user wants this done by several AI members as a flow:\n${input.request}`,
       `Members you can use:\n${list}`,
-      'You are in plan mode (read-only): look, do not change anything. Deliver through task_done; do not call ExitPlanMode or ask to leave plan mode.',
+      'You are in plan mode (read-only): look, do not change anything. Deliver through task_done; do not call ExitPlanMode or ask to leave plan mode. Look into things yourself: do not start subagents (Agent / Task tools), and do not end your turn to wait for results; call task_done in this same turn.',
       'Pick a template and fill in its blanks; the app builds the steps, checks and the final report (do not add a summary step, and do not write steps). template: "small" (clear and small: just change), "std" (look first, then change; the default) or "big" (several things to look into in parallel, then change). research: what to look into, each {title (at most 12 characters), goal (one line: what conclusion to deliver), member}; leave member empty to do it yourself (preferred for a single topic); "small" has none, "std" uses only the first. changes: who changes what, each {title (at most 12 characters), goal (one line: what to deliver), member}; changes run in parallel, so they must not touch the same files. review: the member who reviews the changes, or empty for none (the app skips the review anyway when checks pass and the change is small). With several research items you write the change brief yourself before the changes start. Do not do the work yourself.',
       'Ask first, all at once: if something changes the result and cannot be inferred, call task_done once with summary and questions (at most 6, each {q, options}: 2-4 short options where possible) and no steps. The answers will be sent to you. Ask only what really matters; if nothing, skip this.',
       'Then deliver the complete plan in one go, without asking again: template, research, changes, review, and brief: goal (one line), facts (what was decided, {k, v}; things you decided for the user get suggested: true, e.g. acceptance criteria or tech stack nobody named). Leave open empty. Also give title: a short name for the plan (at most 20 characters), not a copy of the request. Nobody starts yet: the user can edit it or ask for changes, and starts it when ready.',
@@ -808,7 +808,7 @@ export function flowPlanPrompt(input: {
   return [
     `用户想在频道 #${input.channel} 里让几个 AI 成员按流程做这件事：\n${input.request}`,
     `能用的成员：\n${list}`,
-    '你现在在计划模式（只读）：只看不改。计划用 task_done 交，不要调用 ExitPlanMode，也不要申请退出计划模式。',
+    '你现在在计划模式（只读）：只看不改。计划用 task_done 交，不要调用 ExitPlanMode，也不要申请退出计划模式。自己看代码，不要开子智能体（Agent / Task 工具），也不要结束这一轮去等结果；在这一轮里就调用 task_done。',
     '选一个模板、填空；步骤、检查和最后的交付报告由软件生成（不要加汇总步骤，也不要写 steps）。template："small"（小改：需求明确、改动小，直接改）、"std"（标准：先调研再改，默认用它）、"big"（大活：好几个方向并行调研再改）。research：调研什么，每项 {title（12 字以内）, goal（一句话：交付什么结论）, member}；member 留空就是你自己调研（只有一个方向时优先你自己）；small 不写，std 只用第一项。changes：谁改什么，每项 {title（12 字以内）, goal（一句话：交付什么）, member}；修改会同时做，不要让两项改同一批文件。review：审修改的成员，不审就留空（检查通过、改动小时软件本来就会跳过审查）。调研有好几项时，开始修改前由你写一份改动说明。不要自己动手做这件事。',
     '先问、一次问完：有影响结果、又推不出来的事要用户定时，先只调用一次 task_done，写 summary 和 questions（最多 6 个，每个 {q, options}，尽量给 2–4 个简短选项），不写 steps。用户答完会发给你。只问真正要紧的，没有就跳过这一步。',
     '然后一次交出完整计划，不要再追问：template、research、changes、review 和 brief：goal（一句话目标）、facts（定下来的，{k, v}；你替用户定的标 suggested: true，比如没人提的验收标准、技术栈），open 留空。再写 title：给计划起个短名字（20 字以内），不要照抄用户的原话。现在不会开工：用户可以直接改、或说要改哪里，确认后才开始。',
