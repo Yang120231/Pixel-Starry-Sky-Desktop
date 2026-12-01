@@ -554,8 +554,7 @@
   --border: transparent;
   --border-subtle: transparent;
   --border-card: transparent;
-  --border-composer: transparent;
-  --border-composer-focus: transparent;
+  /* 输入框例外（D396）：留一圈细线，聚焦时变主色，不在这里去掉 */
   --bg-surface: color-mix(in srgb, var(--ink) 5%, var(--bg-workbench));
 }
 /* 工作区边框（docs/ui/minimal-mode.md §16，设置 → 外观 → 工作区边框，<html data-workbench-frame>）。
