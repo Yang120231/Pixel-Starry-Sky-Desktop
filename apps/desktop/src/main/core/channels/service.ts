@@ -5052,10 +5052,10 @@ export class Channels {
     const title = typeof args.title === 'string' ? args.title.replace(/\s+/g, ' ').trim().slice(0, FLOW_TITLE_MAX) : ''
     if (title) out.title = title
     const questions = cleanQuestions(args.questions)
-    if (questions.length && args.steps === undefined) {
+    if (questions.length && args.steps === undefined && args.template === undefined) {
       // 先问、只问一轮：问过了就按回答交完整计划
       if (flow.questions?.length)
-        throw new Error('已经问过一轮了：按用户的回答用 steps 和 brief 交出完整计划，不要再问')
+        throw new Error('已经问过一轮了：按用户的回答交出完整计划（template / steps 和 brief），不要再问')
       out.questions = questions
       return out
     }
@@ -5201,7 +5201,9 @@ export class Channels {
   private planHandover(f: ChannelFlow): string {
     const lines: string[] = []
     for (const q of f.questions ?? []) if (q.answer) lines.push(`- ${q.q}：${q.answer}`)
-    f.steps.forEach((s, i) => lines.push(`${i + 1}. ${s.title} · ${this.nameOf(s.memberId)}`))
+    f.steps.forEach((s, i) =>
+      lines.push(`${i + 1}. ${s.title} · ${this.nameOf(s.memberId)}${s.goal ? `（${s.goal}）` : ''}`),
+    )
     for (const x of f.brief?.facts ?? []) lines.push(`- ${x.k}：${x.v}`)
     for (const n of f.planner?.notes ?? []) lines.push(`- ${n.from} 补充：${n.text}`)
     return lines.join('\n')
@@ -5610,8 +5612,11 @@ export class Channels {
         locale: this.deps.locale(),
         from: this.nameOf(m.authorId),
         text: m.text,
+        template: f.template ?? null,
         steps: f.steps.map(s => ({
           title: s.title,
+          goal: s.goal ?? null,
+          role: s.role ?? null,
           member: this.nameOf(s.memberId),
           deps: s.deps.map(d => f.steps.findIndex(x => x.id === d) + 1).filter(n => n > 0),
           kind: s.kind,

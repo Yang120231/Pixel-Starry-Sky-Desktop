@@ -150,6 +150,8 @@ export function planSteps(raw: unknown, byName: (name: string) => string | null)
         deps: Array.isArray(r.deps) ? r.deps.map(ref).filter(Boolean) : [],
         kind: r.kind,
         target: ref(r.target),
+        role: r.role,
+        goal: r.goal,
         // 拟计划时建议的推理强度（不在可选范围里的丢掉）
         settings: { effort: r.effort },
       }

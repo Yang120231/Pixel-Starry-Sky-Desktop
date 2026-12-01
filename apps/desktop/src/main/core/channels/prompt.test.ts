@@ -1,6 +1,6 @@
 // 接力解析前去掉代码（withoutCode）：围栏按 Markdown 的规则认，和界面显示一致
 import { describe, expect, it } from 'vitest'
-import { flowPlanPrompt, flowRemindPrompt, withoutCode } from './prompt'
+import { flowAnswersPrompt, flowPlanPrompt, flowRefinePrompt, flowRemindPrompt, withoutCode } from './prompt'
 
 describe('withoutCode', () => {
   it('代码里的字符串含同样的围栏字符：不提前结束，后面的 @ 仍在代码里', () => {
@@ -66,5 +66,24 @@ describe('频道工具怎么找', () => {
         expect(text).toContain('tools.mcp__pixelsky_channel__')
       }
     }
+  })
+
+  it('修改计划和答完问题也要求交回 template，并带上现有步骤的 goal 与 role', () => {
+    const refined = flowRefinePrompt({
+      locale: 'zh-CN',
+      from: '你',
+      text: '第 2 步加上边界检查',
+      template: 'std',
+      steps: [
+        { title: '核对链路', role: 'research', goal: '交付链路说明', member: 'GPT', deps: [], kind: 'work' },
+      ],
+      brief: null,
+    })
+    expect(refined).toContain('现在的模板：std')
+    expect(refined).toContain('research')
+    expect(refined).toContain('交付链路说明')
+    expect(refined).toContain('template')
+    expect(flowAnswersPrompt('zh-CN', [{ q: '用哪种？', a: '第一种' }])).toContain('template')
+    expect(flowAnswersPrompt('en-US', [{ q: 'Which?', a: 'First' }])).toContain('template')
   })
 })
