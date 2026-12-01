@@ -574,8 +574,10 @@ export interface FlowInput {
   title: string
   member: string
   summary: string
+  /** 交付时的要点 */
+  points?: string[]
   files: string[]
-  /** 交付时说还没做完、没验证到的 */
+  /** 交付时说还没做完、没验证到的（含要用户定的） */
   open?: string[]
 }
 
@@ -653,9 +655,10 @@ function inputText(i: FlowInput, locale: Locale): string {
       ? `\n  Not done / not verified: ${i.open.join('; ')}`
       : `\n  没做完 / 没验证：${i.open.join('；')}`
     : ''
+  const points = i.points?.length ? i.points.map(p => `\n  · ${p}`).join('') : ''
   return en(locale)
-    ? `- ${i.no} ${i.title} (${i.member}): ${i.summary}${list}${open}`
-    : `- ${i.no} ${i.title}（${i.member}）：${i.summary}${list}${open}`
+    ? `- ${i.no} ${i.title} (${i.member}): ${i.summary}${points}${list}${open}`
+    : `- ${i.no} ${i.title}（${i.member}）：${i.summary}${points}${list}${open}`
 }
 
 /**
@@ -666,12 +669,12 @@ function roleHint(role: FlowStepPromptInput['step']['role'], locale: Locale): st
   if (!role) return ''
   if (en(locale))
     return role === 'research'
-      ? 'This step only looks into things: do not change any files. In task_done, summary is the conclusions (a few short lines, no long write-up) and files lists the relevant files as path:start-end line ranges; the next steps read exactly those.'
+      ? 'This step only looks into things: do not change any files. In task_done, summary is the overall conclusion in one or two sentences, points holds the individual conclusions (one short sentence each), and files lists the relevant files as path:start-end line ranges; the next steps read exactly those.'
       : role === 'brief'
         ? 'Write the change brief from the research above: which files to change, what each should become, and the acceptance criteria. Do not change files and do not repeat the research. In task_done, summary is the brief and files are the files to change.'
         : 'Follow the brief above. Read the files and line ranges listed under the earlier steps first instead of searching the whole project. The app runs the checks (typecheck / tests) after you deliver, so do not paste their output; in task_done keep summary to one or two lines.'
   return role === 'research'
-    ? '这一步只调研，不改任何文件。task_done 的 summary 写结论（几行短句，不写长文），files 写相关文件，每个写成「路径:起-止」行号范围；后面的步骤就读这些。'
+    ? '这一步只调研，不改任何文件。task_done 的 summary 用一两句写总的结论，分项的结论放 points（一条一句短话），files 写相关文件，每个写成「路径:起-止」行号范围；后面的步骤就读这些。'
     : role === 'brief'
       ? '根据上面的调研写改动说明：改哪些文件、各改成什么样、验收标准。不改文件，也不用复述调研。task_done 的 summary 就是改动说明，files 写要改的文件。'
       : '按上面的说明改。先读前面步骤列出的文件和行号范围，不要全项目搜。交付后软件会跑检查（typecheck / 测试），不用贴输出；task_done 的 summary 写一两句就行。'
@@ -719,7 +722,7 @@ export function flowStepPrompt(input: FlowStepPromptInput): string {
       `Your step: ${step.no} ${step.title}`,
       step.goal ? `Deliver: ${step.goal}` : '',
       roleHint(step.role, locale),
-      `When you are really done, call the task_done tool (summary, files you changed); the flow moves on only after task_done. The channel shows your task_done summary as this step's receipt: write it as one or two plain sentences on what changed (no file paths, no test logs; files go in files). Your reply text itself stays short too, two or three lines at most; do not repeat the summary or list every detail. If you need something from another member${peers ? ` (${peers})` : ''}, call member_ask and then end your turn; the answer will be sent to you as a new message. If something only the user can decide is missing (it changes the result and you cannot infer it), call user_ask and end your turn instead of guessing or stopping; keep doing the parts that do not depend on it.`,
+      `When you are really done, call the task_done tool (summary, files you changed); the flow moves on only after task_done. The channel shows your task_done summary as this step's receipt: write it as one or two plain sentences on what changed (no file paths, no test logs; files go in files). Anything longer goes in points, one short sentence per item (at most 8). Things only the user can settle go in decide, unfinished or unverified things in open. Your reply text itself stays short too, two or three lines at most; do not repeat the summary or list every detail. If you need something from another member${peers ? ` (${peers})` : ''}, call member_ask and then end your turn; the answer will be sent to you as a new message. If something only the user can decide is missing (it changes the result and you cannot infer it), call user_ask and end your turn instead of guessing or stopping; keep doing the parts that do not depend on it.`,
       deliveryFallback(locale),
       attachmentHint(locale),
     ]
@@ -756,7 +759,7 @@ export function flowStepPrompt(input: FlowStepPromptInput): string {
     `你这一步：${step.no} ${step.title}`,
     step.goal ? `要交付：${step.goal}` : '',
     roleHint(step.role, locale),
-    `确实做完了再调用 task_done 工具交付（摘要、你改的文件）；流程只在 task_done 之后往下走。频道把 task_done 的摘要当这一步的交付回执显示：用一两句大白话写改了什么（不写文件路径、不贴测试输出，文件放 files 里）。回复正文也要短，最多两三行，不要把摘要再说一遍或逐条列细节。需要别的成员${peers ? `（${peers}）` : ''}提供东西时，调用 member_ask，然后结束这一轮，回答会作为新消息发给你。缺了只有用户能定的信息（影响结果、又推不出来）时，调用 user_ask 问用户再结束这一轮，不要瞎猜，也不要直接停下；不依赖它的部分先做。`,
+    `确实做完了再调用 task_done 工具交付（摘要、你改的文件）；流程只在 task_done 之后往下走。频道把 task_done 的摘要当这一步的交付回执显示：用一两句大白话写改了什么（不写文件路径、不贴测试输出，文件放 files 里）。要说的多就放 points，一条一句短话（最多 8 条）。要用户拍板的放 decide，没做完、没验证的放 open。回复正文也要短，最多两三行，不要把摘要再说一遍或逐条列细节。需要别的成员${peers ? `（${peers}）` : ''}提供东西时，调用 member_ask，然后结束这一轮，回答会作为新消息发给你。缺了只有用户能定的信息（影响结果、又推不出来）时，调用 user_ask 问用户再结束这一轮，不要瞎猜，也不要直接停下；不依赖它的部分先做。`,
     deliveryFallback(locale),
     attachmentHint(locale),
   ]

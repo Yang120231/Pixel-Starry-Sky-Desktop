@@ -134,13 +134,27 @@ const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        summary: { type: 'string', minLength: 1, description: '一两句话：做了什么、结论是什么' },
+        summary: {
+          type: 'string',
+          minLength: 1,
+          description: '一两句话（80 字以内）：做了什么、结论是什么；细节放 points',
+        },
+        points: {
+          type: 'array',
+          items: { type: 'string' },
+          description: '要点，一条一句短话（最多 8 条），可不填；类名、路径用反引号括起来',
+        },
         title: { type: 'string', description: '拆流程时：给计划起的短名字（20 字以内），不要照抄需求原话' },
         files: { type: 'array', items: { type: 'string' }, description: '你改了哪些文件（相对路径），可不填' },
         open: {
           type: 'array',
           items: { type: 'string' },
           description: '还没做完、没验证到的，一条一项（最多 10 条），可不填；后面的步骤和汇总会看到',
+        },
+        decide: {
+          type: 'array',
+          items: { type: 'string' },
+          description: '要用户拍板的事，一条一项（最多 6 条），可不填；写清选项和你的建议',
         },
         verdict: { type: 'string', enum: ['pass', 'reject'], description: '审查步骤：通过或打回' },
         issues: { type: 'array', items: { type: 'string' }, description: '打回时的问题，一条一个，要具体到能照着改' },

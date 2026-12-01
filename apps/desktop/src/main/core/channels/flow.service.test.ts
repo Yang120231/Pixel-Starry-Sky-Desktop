@@ -831,7 +831,7 @@ describe('流程第二批（docs/ui/channels-pipeline.md §6）', () => {
     }
   })
 
-  it('汇合前算出几个分支都改了的文件；交付的「没做完」交给后面的步骤', async () => {
+  it('汇合前算出几个分支都改了的文件；交付的要点、要定的事和「没做完」交给后面的步骤', async () => {
     const changed: Record<string, string[]> = {}
     const { c, a, b, r, ch } = await setup({
       copies: {
@@ -860,20 +860,31 @@ describe('流程第二批（docs/ui/channels-pipeline.md §6）', () => {
     changed[`pixelsky/flow-${tag}-a`] = ['src/main/export.ts', 'src/shared/types.ts', 'src/preload/index.ts']
     changed[`pixelsky/flow-${tag}-b`] = ['src/shared/types.ts', 'src/renderer/Export.tsx', 'src/preload/index.ts']
     const s1 = sessionOf(c, ch, 's1')
-    c.toolDone(s1, { summary: '通道写好了', open: ['大文件分块写没做', ' ', 42] })
+    c.toolDone(s1, {
+      summary: '通道写好了',
+      points: ['导出走 `export:run`', ''],
+      open: ['大文件分块写没做', ' ', 42],
+      decide: ['默认存到哪'],
+    })
     await endTurn(c, s1, '好了')
-    expect(stepOf(c, ch, 's1').result?.open).toEqual(['大文件分块写没做'])
+    expect(stepOf(c, ch, 's1').result).toMatchObject({
+      points: ['导出走 `export:run`'],
+      open: ['大文件分块写没做'],
+      decide: ['默认存到哪'],
+    })
     const s2 = sessionOf(c, ch, 's2')
     c.toolDone(s2, { summary: '按钮好了' })
     await endTurn(c, s2, '好了')
     expect(stepOf(c, ch, 's2').result?.open).toBeUndefined()
+    expect(stepOf(c, ch, 's2').result?.points).toBeUndefined()
     expect(stepOf(c, ch, 's3').overlap).toEqual([
       { path: 'src/shared/types.ts', steps: ['s1', 's2'] },
       { path: 'src/preload/index.ts', steps: ['s1', 's2'] },
     ])
     const prompt = lastTo(sessionOf(c, ch, 's3')).text
     expect(prompt).toContain('- src/shared/types.ts（①、②）')
-    expect(prompt).toContain('没做完 / 没验证：大文件分块写没做')
+    expect(prompt).toContain('· 导出走 `export:run`')
+    expect(prompt).toContain('没做完 / 没验证：默认存到哪；大文件分块写没做')
   })
 })
 
