@@ -93,6 +93,7 @@ import { aiReviewMessages } from './aiReviewMessages'
 import { viewModeMessages } from './viewModeMessages'
 import { channelLandMessages } from './channelLandMessages'
 import { channelUsageMessages } from './channelUsageMessages'
+import { channelCanvasMessages } from './channelCanvasMessages'
 import { channelSlashMessages } from './channelSlashMessages'
 import { channelMiscMessages } from './channelMiscMessages'
 import { agentsSettingsMessages } from './agentsSettingsMessages'
@@ -200,6 +201,7 @@ export const allMessages = {
   ...viewModeMessages,
   ...channelLandMessages,
   ...channelUsageMessages,
+  ...channelCanvasMessages,
   ...channelSlashMessages,
   ...channelMiscMessages,
   ...agentsSettingsMessages,

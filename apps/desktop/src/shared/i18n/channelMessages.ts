@@ -1224,6 +1224,7 @@ export const channelMessages = {
   'channels.flow.status.paused': { zh: '已暂停', en: 'Paused' },
   'channels.flow.status.done': { zh: '已完成', en: 'Done' },
   'channels.flow.status.stopped': { zh: '已停止', en: 'Stopped' },
+  'channels.flow.draftSettings': { zh: '运行设置', en: 'Run settings' },
   'channels.flow.step.waitDeps': { zh: '等 {steps} 交付', en: 'Waiting for {steps}' },
   'channels.flow.step.notStarted': { zh: '未开始', en: 'Not started' },
   'channels.flow.step.running': { zh: '进行中', en: 'Running' },
@@ -1252,6 +1253,10 @@ export const channelMessages = {
   'channels.plan.leadDraft': {
     zh: '计划出好了，还没开工。标「建议」的是我替你定的，哪里不对直接说或在卡上改。',
     en: "The plan is ready; nothing has started. Items marked Suggested are my picks — say so or edit the card if anything's off.",
+  },
+  'channels.plan.suggestedNote': {
+    zh: '✦ {name} 替你定的，哪里不对直接改',
+    en: "✦ Filled in by {name} — edit anything that's off",
   },
   'channels.plan.answered': { zh: '已回答 {n} 件', en: '{n} answered' },
   'channels.plan.collapse': { zh: '收起', en: 'Collapse' },

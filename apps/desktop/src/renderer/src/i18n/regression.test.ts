@@ -19,6 +19,7 @@ import { workspaceMessages } from '../../../shared/i18n/workspaceMessages'
 import { machineMessages, machineErrors } from '../../../shared/i18n/machineMessages'
 import { wslMessages } from '../../../shared/i18n/wslMessages'
 import { channelMessages } from '../../../shared/i18n/channelMessages'
+import { channelCanvasMessages } from '../../../shared/i18n/channelCanvasMessages'
 import { teamMessages } from '../../../shared/i18n/teamMessages'
 import { notificationMessages } from '../../../shared/i18n/notificationMessages'
 import { gitMessages } from '../../../shared/i18n/gitMessages'
@@ -125,6 +126,7 @@ const dictionaries: Record<string, Record<string, unknown>> = {
   machineErrors,
   wslMessages,
   channelMessages,
+  channelCanvasMessages,
   teamMessages,
   notificationMessages,
   gitMessages,
