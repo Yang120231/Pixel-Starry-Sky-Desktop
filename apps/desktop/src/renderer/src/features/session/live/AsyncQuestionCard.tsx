@@ -1,23 +1,9 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type RefObject } from 'react'
 import { MessageCircleQuestion } from 'lucide-react'
-import type { Question } from '@pixelsky/protocol'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr, translateMessage } from '../../../i18n/core'
-import { Button, cn } from '@/ui'
 import { isTypingTarget } from '@/ui/menuDigit'
-import {
-  EMPTY_DRAFT,
-  answeredCount,
-  canWriteIn,
-  collectAnswers,
-  displayLabel,
-  isRecommended,
-  pickOption,
-  recommendedAnswers,
-  toggleOther,
-  type QuestionDraft,
-} from './questionModel'
-import { digitQuestion, questionShortcut } from './approvals/cardKeys'
+import { QuestionPager } from './QuestionPager'
 import { formatAsyncAnswer, type ActiveAsyncQuestion } from './asyncQuestionModel'
 
 const STORAGE_PREFIX = 'pixelsky.asyncQuestion.dismissed:'
@@ -105,7 +91,6 @@ export function AsyncQuestionCard({
   useI18n()
   const { itemId, questions } = active
   const cardRef = useRef<HTMLElement>(null)
-  const [drafts, setDrafts] = useState<Record<string, QuestionDraft>>({})
   const [sending, setSending] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
 
@@ -124,12 +109,6 @@ export function AsyncQuestionCard({
     return () => root.removeEventListener('keydown', onKey, true)
   }, [bounds, itemId])
 
-  const draft = (q: Question): QuestionDraft => drafts[q.question] ?? EMPTY_DRAFT
-  const update = (q: Question, next: (d: QuestionDraft) => QuestionDraft): void =>
-    setDrafts(prev => ({ ...prev, [q.question]: next(prev[q.question] ?? EMPTY_DRAFT) }))
-
-  const answers = collectAnswers(questions, drafts)
-  const recommended = recommendedAnswers(questions)
   const mod = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'
   const ctrlName = mod === '⌘' ? 'Meta' : 'Control'
 
@@ -162,36 +141,7 @@ export function AsyncQuestionCard({
       onEscape?.()
       return
     }
-    const block = target.closest<HTMLElement>('[data-question-index]')
-    const blockAt = block ? Number(block.dataset.questionIndex) : null
-    const onCard = target === e.currentTarget
-    const answered = questions.map(q => collectAnswers([q], drafts) !== null)
-    const pickAt = digitQuestion({ block: blockAt, onCard }, answered)
-    const result = questionShortcut(native, {
-      typing,
-      canAdvance: !!block || onCard,
-      canPick: pickAt !== null,
-    })
-    if (!result) return
-    if (result.type === 'submit') {
-      if (!answers) return
-      e.preventDefault()
-      sendAnswers(answers)
-    } else if (result.type === 'pick') {
-      const q = pickAt === null ? undefined : questions[pickAt]
-      const option = q?.options[result.index]
-      if (!q || !option) return
-      e.preventDefault()
-      update(q, d => pickOption(q, d, option.label))
-    } else {
-      e.preventDefault()
-      const at = blockAt === null ? 0 : blockAt + 1
-      const root = e.currentTarget
-      const next =
-        root.querySelector<HTMLElement>(`[data-question-index="${at}"] button:not(:disabled)`) ??
-        root.querySelector<HTMLElement>('[data-question-submit]:not(:disabled)')
-      next?.focus()
-    }
+    // 选项、翻页、提交在 QuestionPager 里（docs/ui/question-pager.md §4）
   }
 
   return (
@@ -214,121 +164,23 @@ export function AsyncQuestionCard({
           </span>
         </header>
 
-        <div className="px-4 pb-3">
-          <div className="flex max-h-[34vh] flex-col gap-3 overflow-auto">
-            {questions.map((q, qi) => (
-              <div key={q.id ?? `${qi}:${q.question}`} data-question-index={qi}>
-                <div className="mb-1.5 text-list text-fg">{q.question}</div>
-                <div className="flex flex-col gap-1">
-                  {q.options.map((o, oi) => {
-                    const on = draft(q).picks.includes(o.label)
-                    return (
-                      <button
-                        key={o.label}
-                        type="button"
-                        aria-pressed={on}
-                        data-question-option
-                        onClick={() => update(q, d => pickOption(q, d, o.label))}
-                        className={cn(
-                          'rounded-lg border px-3 py-2 text-left hover:bg-hover',
-                          on ? 'border-accent bg-accent-soft hover:bg-accent-soft' : 'border-line',
-                        )}
-                      >
-                        <span className={cn('flex items-center gap-1.5 text-list', on ? 'text-accent-fg' : 'text-fg')}>
-                          {oi < 9 && <kbd className="shrink-0 font-mono text-label text-fg-faint">{oi + 1}</kbd>}
-                          {displayLabel(o.label)}
-                          {isRecommended(o.label) && (
-                            <span
-                              data-recommended
-                              className="rounded-sm bg-accent-soft px-1.5 py-px text-label text-accent-fg"
-                            >
-                              {tr('question.recommended')}
-                            </span>
-                          )}
-                        </span>
-                        {o.description && <span className="block text-meta text-fg-muted">{o.description}</span>}
-                      </button>
-                    )
-                  })}
-                  {canWriteIn(q) && q.options.length > 0 && (
-                    <button
-                      type="button"
-                      aria-pressed={draft(q).other}
-                      data-question-option
-                      data-question-other
-                      onClick={() => update(q, d => toggleOther(q, d))}
-                      className={cn(
-                        'rounded-lg border px-3 py-2 text-left text-list hover:bg-hover',
-                        draft(q).other
-                          ? 'border-accent bg-accent-soft text-accent-fg hover:bg-accent-soft'
-                          : 'border-line text-fg',
-                      )}
-                    >
-                      {tr('question.other')}
-                    </button>
-                  )}
-                  {canWriteIn(q) && (q.options.length === 0 || draft(q).other) && (
-                    <input
-                      type="text"
-                      aria-label={q.question}
-                      placeholder={tr('question.otherPlaceholder')}
-                      autoFocus={q.options.length > 0}
-                      className="rounded-md border border-line bg-subtle px-3 py-2 text-list text-fg placeholder:text-fg-faint"
-                      value={draft(q).text}
-                      onChange={event => {
-                        const text = event.target.value
-                        update(q, d => ({ ...d, text }))
-                      }}
-                      onKeyDown={event => {
-                        if (event.key === 'Enter' && !event.nativeEvent.isComposing && answers && !sending) {
-                          event.preventDefault()
-                          sendAnswers(answers)
-                        }
-                      }}
-                    />
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {failure && (
-          <p role="alert" className="px-4 pb-2 text-meta text-danger">
-            {tr('session.live.ApprovalCard.sendFailed', { p0: translateMessage(failure) })}
-          </p>
-        )}
-
-        <footer className="flex flex-wrap items-center gap-2 rounded-b-xl border-t border-line-subtle bg-wall-tint px-4 py-2.5">
-          <Button
-            variant="primary"
-            disabled={!answers || sending}
-            className="disabled:opacity-50"
-            data-question-submit
-            title={`${tr('approvals.keys.submit')} (${mod}+Enter)`}
-            onClick={() => answers && sendAnswers(answers)}
-          >
-            {tr('session.live.ApprovalCard.submitAnswers')}
-          </Button>
-          {recommended && (
-            <Button variant="outline" disabled={sending} data-all-recommended onClick={() => sendAnswers(recommended)}>
-              {tr('question.allRecommended')}
-            </Button>
-          )}
-          <Button
-            variant="ghost"
-            disabled={sending}
-            onClick={() => {
-              onDismiss(itemId)
-              onEscape?.()
-            }}
-          >
-            {tr('session.live.ApprovalCard.skip')}
-          </Button>
-          <span className="ml-auto text-meta text-fg-faint">
-            {tr('approvals.answeredCount', { n: answeredCount(questions, drafts), m: questions.length })}
-          </span>
-        </footer>
+        <QuestionPager
+          questions={questions}
+          sending={sending}
+          mod={mod}
+          onSubmit={sendAnswers}
+          onSkipAll={() => {
+            onDismiss(itemId)
+            onEscape?.()
+          }}
+          notice={
+            failure && (
+              <p role="alert" className="px-4 pb-2 text-meta text-danger">
+                {tr('session.live.ApprovalCard.sendFailed', { p0: translateMessage(failure) })}
+              </p>
+            )
+          }
+        />
       </section>
     </div>
   )

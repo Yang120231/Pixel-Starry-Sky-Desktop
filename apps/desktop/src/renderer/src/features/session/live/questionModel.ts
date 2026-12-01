@@ -57,21 +57,21 @@ export function draftAnswer(q: Question, d: QuestionDraft): string | null {
   return parts.length ? parts.join(', ') : null
 }
 
-/** 全部答完时返回 问题 → 答案；有一题没答完就是 null */
-export function collectAnswers(
+/**
+ * 一题一页提交时的回答（docs/ui/question-pager.md §3）：答了的照常，跳过的（和没答的）写 skipText。
+ * 一题都没答是 null：等于「不回答」，由调用方按跳过整张卡处理
+ */
+export function pagedAnswers(
   questions: Question[],
   drafts: Record<string, QuestionDraft>,
+  skipText: string,
 ): Record<string, string> | null {
   const answers: Record<string, string> = {}
+  let any = false
   for (const q of questions) {
     const value = draftAnswer(q, drafts[q.question] ?? EMPTY_DRAFT)
-    if (value === null) return null
-    answers[q.question] = value
+    if (value !== null) any = true
+    answers[q.question] = value ?? skipText
   }
-  return answers
-}
-
-/** 已经答完的题数（页脚的「已回答 n/m」） */
-export function answeredCount(questions: Question[], drafts: Record<string, QuestionDraft>): number {
-  return questions.filter(q => draftAnswer(q, drafts[q.question] ?? EMPTY_DRAFT) !== null).length
+  return any ? answers : null
 }

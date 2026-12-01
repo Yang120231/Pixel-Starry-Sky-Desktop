@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { alwaysKeyScope, approvalShortcut, digitQuestion, questionShortcut, type CardKeyEvent } from './cardKeys'
+import { alwaysKeyScope, approvalShortcut, questionShortcut, type CardKeyEvent } from './cardKeys'
 
 const ev = (key: string, extra: Partial<CardKeyEvent> = {}): CardKeyEvent => ({
   key,
@@ -91,18 +91,5 @@ describe('提问卡的键盘', () => {
     expect(questionShortcut(ev('Enter'), { ...ctx, typing: true })).toBeNull()
     expect(questionShortcut(ev('1', { isComposing: true }), ctx)).toBeNull()
     expect(questionShortcut(ev('Enter', { ctrlKey: true, keyCode: 229 }), ctx)).toBeNull()
-  })
-})
-
-describe('数字键落在哪道题', () => {
-  it('焦点在某题里就是那题，即使它已答完（多选能连着按）', () => {
-    expect(digitQuestion({ block: 1, onCard: false }, [false, true])).toBe(1)
-  })
-  it('焦点在卡片上：第一道没答完的题；全答完了不处理', () => {
-    expect(digitQuestion({ block: null, onCard: true }, [true, false, false])).toBe(1)
-    expect(digitQuestion({ block: null, onCard: true }, [true, true])).toBeNull()
-  })
-  it('焦点在底部按钮等其他地方不处理', () => {
-    expect(digitQuestion({ block: null, onCard: false }, [false])).toBeNull()
   })
 })

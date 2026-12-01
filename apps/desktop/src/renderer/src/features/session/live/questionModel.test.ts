@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   EMPTY_DRAFT,
-  answeredCount,
   canWriteIn,
-  collectAnswers,
   displayLabel,
   draftAnswer,
+  pagedAnswers,
   isRecommended,
   pickOption,
   recommendedAnswers,
@@ -65,31 +64,32 @@ describe('提问卡片的「其他」自己输入', () => {
     expect(draftAnswer(multi, d)).toBe('日志')
   })
 
-  it('没有选项的题直接输入；全部答完才给答案', () => {
+  it('没有选项的题直接输入；没答的题交给 AI 时写跳过', () => {
     const open = q('还有什么要求？', [])
     expect(canWriteIn(open)).toBe(true)
     expect(canWriteIn(q('二选一', ['a', 'b']))).toBe(false)
+    const skip = '（跳过）'
     expect(
-      collectAnswers([single, open], { [single.question]: pickOption(single, EMPTY_DRAFT, '我自己执行') }),
-    ).toBeNull()
+      pagedAnswers([single, open], { [single.question]: pickOption(single, EMPTY_DRAFT, '我自己执行') }, skip),
+    ).toEqual({
+      [single.question]: '我自己执行',
+      [open.question]: skip,
+    })
     expect(
-      collectAnswers([single, open], {
-        [single.question]: pickOption(single, EMPTY_DRAFT, '我自己执行'),
-        [open.question]: { ...EMPTY_DRAFT, text: '没有' },
-      }),
+      pagedAnswers(
+        [single, open],
+        {
+          [single.question]: pickOption(single, EMPTY_DRAFT, '我自己执行'),
+          [open.question]: { ...EMPTY_DRAFT, text: '没有' },
+        },
+        skip,
+      ),
     ).toEqual({ [single.question]: '我自己执行', [open.question]: '没有' })
   })
-})
 
-describe('已回答题数', () => {
-  const a = q('A', ['x', 'y'])
-  const b = { ...q('B', ['x', 'y']), allowOther: true }
-  it('只数答完的：没选、选了「其他」却没填都不算', () => {
-    expect(answeredCount([a, b], {})).toBe(0)
-    const picked = { [a.question]: pickOption(a, EMPTY_DRAFT, 'x') }
-    expect(answeredCount([a, b], picked)).toBe(1)
-    expect(answeredCount([a, b], { ...picked, [b.question]: toggleOther(b, EMPTY_DRAFT) })).toBe(1)
-    expect(answeredCount([a, b], { ...picked, [b.question]: { ...toggleOther(b, EMPTY_DRAFT), text: 'z' } })).toBe(2)
-    expect(answeredCount([], {})).toBe(0)
+  it('一题都没答：null，等于不回答', () => {
+    const open = q('还有什么要求？', [])
+    expect(pagedAnswers([single, open], {}, '（跳过）')).toBeNull()
+    expect(pagedAnswers([single], { [single.question]: toggleOther(single, EMPTY_DRAFT) }, '（跳过）')).toBeNull()
   })
 })

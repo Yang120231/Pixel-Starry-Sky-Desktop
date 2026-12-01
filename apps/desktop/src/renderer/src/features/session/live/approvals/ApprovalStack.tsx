@@ -445,6 +445,7 @@ export function ApprovalList({
   if (single)
     return (
       <ApprovalCard
+        key={live[0].requestId}
         request={live[0]}
         onAnswer={d => onAnswer(live[0], d)}
         onEscape={onEscape}

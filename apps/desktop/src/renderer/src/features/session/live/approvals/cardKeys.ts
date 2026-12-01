@@ -73,17 +73,3 @@ export function questionShortcut(
   if (e.key === 'Enter' && !e.shiftKey && ctx.canAdvance) return { type: 'next' }
   return null
 }
-
-/**
- * 数字键落在哪道题：焦点在某题里就是那题（多选能连着按几个）；焦点在卡片本身时是第一道没答完的题，
- * 全答完了就不处理（不悄悄改第一题）；焦点在底部按钮等其他地方不处理
- */
-export function digitQuestion(
-  focus: { block: number | null; onCard: boolean },
-  answered: readonly boolean[],
-): number | null {
-  if (focus.block !== null) return focus.block
-  if (!focus.onCard) return null
-  const at = answered.indexOf(false)
-  return at >= 0 ? at : null
-}

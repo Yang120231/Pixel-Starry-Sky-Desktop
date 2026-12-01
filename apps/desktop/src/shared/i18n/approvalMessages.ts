@@ -58,7 +58,6 @@ export const approvalMessages = {
   'shortcuts.help.questionPick': { zh: '提问：选当前题的第 N 个选项', en: 'Question: pick option N' },
   'shortcuts.help.questionNext': { zh: '提问：下一题', en: 'Question: next question' },
   'shortcuts.help.questionSubmit': { zh: '提问：提交回答', en: 'Question: submit answers' },
-  'approvals.answeredCount': { zh: '已回答 {n}/{m}', en: 'Answered {n}/{m}' },
   'approvals.locate': { zh: '点一下跳到下面等你决定的那一项', en: 'Jump to this request below' },
   'approvals.composerHint': {
     zh: 'AI 在等你决定，现在发的消息会排在后面',

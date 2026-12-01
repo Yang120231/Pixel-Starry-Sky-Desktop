@@ -1,16 +1,5 @@
 import { useI18n } from '@/i18n/I18nProvider'
-import {
-  EMPTY_DRAFT,
-  answeredCount,
-  canWriteIn,
-  collectAnswers,
-  displayLabel,
-  isRecommended,
-  pickOption,
-  recommendedAnswers,
-  toggleOther,
-  type QuestionDraft,
-} from './questionModel'
+import { QuestionPager } from './QuestionPager'
 import { tr, translateMessage } from '../../../i18n/core'
 // 审批卡片：引擎等你决定时固定显示在输入框上方（docs/engines.md §5.5）
 import { useMemo, useState, type KeyboardEvent } from 'react'
@@ -33,7 +22,7 @@ import { Markdown } from '@/ui/markdown/Markdown'
 import { FullAccessConfirm } from '../FullAccessConfirm'
 import { PERMISSION_INFO } from '@/features/engine'
 import { hasWrapperExtra, shellDisplayName } from './commandWrapper'
-import { alwaysKeyScope, approvalShortcut, digitQuestion, questionShortcut } from './approvals/cardKeys'
+import { alwaysKeyScope, approvalShortcut } from './approvals/cardKeys'
 import { PlanReview, usePlanDraft, type PlanActions } from './PlanReview'
 import { noteCount, planEnterAction, refineMessage, splitPlan } from './planReviewModel'
 
@@ -273,7 +262,6 @@ export function ApprovalCard({
 }) {
   useI18n()
   const Icon = ICON[request.kind]
-  const [drafts, setDrafts] = useState<Record<string, QuestionDraft>>({})
   const [sent, setSent] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const [formText, setFormText] = useState('{}')
@@ -320,12 +308,14 @@ export function ApprovalCard({
     ? () => answer({ type: 'deny', message: tr('plan.compactDeny') }, () => compact(request.plan ?? ''))
     : undefined
 
-  const questions = request.questions ?? []
-  const draft = (q: Question): QuestionDraft => drafts[q.question] ?? EMPTY_DRAFT
-  const update = (q: Question, next: (d: QuestionDraft) => QuestionDraft): void =>
-    setDrafts(prev => ({ ...prev, [q.question]: next(prev[q.question] ?? EMPTY_DRAFT) }))
-  const answers = collectAnswers(questions, drafts)
-  const recommended = request.kind === 'question' ? recommendedAnswers(questions) : null
+  const questions: Question[] = request.questions ?? []
+  const skipQuestion = (): void =>
+    answer({
+      type: 'deny',
+      get message() {
+        return tr('session.live.ApprovalCard.userSkippedThisQuestion')
+      },
+    })
   const canAllow = request.canAllow !== false && (request.formSchema === undefined || !!formContent)
   const alwaysScope = alwaysKeyScope(request.alwaysScopes)
   const mod = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'
@@ -385,7 +375,7 @@ export function ApprovalCard({
       </>
     )
 
-  // 键盘：提问卡 1–9 选项 / Enter 下一题 / Ctrl+Enter 提交；其余卡 Ctrl/⌘+Enter 允许一次、Ctrl/⌘+⌫ 拒绝、Esc 回输入框（和列表卡一致）
+  // 键盘：提问卡见 QuestionPager；其余卡 Ctrl/⌘+Enter 允许一次、Ctrl/⌘+⌫ 拒绝、Esc 回输入框（和列表卡一致）
   const onKeyDown = (e: KeyboardEvent<HTMLElement>): void => {
     if (sent || confirmingAll || e.defaultPrevented) return
     const target = e.target as HTMLElement
@@ -423,40 +413,8 @@ export function ApprovalCard({
       else if (action === 'start') answer({ type: 'allow' })
       return
     }
-    if (request.kind === 'question') {
-      const block = target.closest<HTMLElement>('[data-question-index]')
-      const blockAt = block ? Number(block.dataset.questionIndex) : null
-      const onCard = target === e.currentTarget
-      const answered = questions.map(q => collectAnswers([q], drafts) !== null)
-      const pickAt = digitQuestion({ block: blockAt, onCard }, answered)
-      const result = questionShortcut(native, {
-        typing,
-        canAdvance: !!block || onCard,
-        canPick: pickAt !== null,
-      })
-      if (!result) return
-      if (result.type === 'submit') {
-        if (!answers) return
-        e.preventDefault()
-        answer({ type: 'answer', answers })
-      } else if (result.type === 'pick') {
-        const q = pickAt === null ? undefined : questions[pickAt]
-        const option = q?.options[result.index]
-        if (!q || !option) return
-        e.preventDefault()
-        update(q, d => pickOption(q, d, option.label))
-      } else {
-        // 到下一题的第一个选项；最后一题就落到「提交回答」上
-        e.preventDefault()
-        const at = blockAt === null ? 0 : blockAt + 1
-        const root = e.currentTarget
-        const next =
-          root.querySelector<HTMLElement>(`[data-question-index="${at}"] button:not(:disabled)`) ??
-          root.querySelector<HTMLElement>('[data-question-submit]:not(:disabled)')
-        next?.focus()
-      }
-      return
-    }
+    // 提问卡的键盘在 QuestionPager 里（docs/ui/question-pager.md §4）
+    if (request.kind === 'question') return
     // 「始终允许」的范围菜单开着时，Esc 留给菜单
     if (e.currentTarget.querySelector('[aria-haspopup="menu"][aria-expanded="true"]')) return
     const result = approvalShortcut(native, {
@@ -508,230 +466,122 @@ export function ApprovalCard({
         )}
       </header>
 
-      <div className={cn('px-4 pb-3', planShrinks && 'flex min-h-0 flex-col')}>
-        {request.formSchema !== undefined && (
-          <label className="mb-3 flex flex-col gap-2 text-meta text-fg-muted">
-            {tr('codex.mcpInput')}
-            <textarea
-              className="min-h-24 rounded-md border border-line bg-subtle p-2 font-mono text-meta text-fg"
-              value={formText}
-              onChange={event => setFormText(event.target.value)}
-            />
-          </label>
-        )}
-        <ApprovalBody request={request} />
+      {request.kind !== 'question' && (
+        <div className={cn('px-4 pb-3', planShrinks && 'flex min-h-0 flex-col')}>
+          {request.formSchema !== undefined && (
+            <label className="mb-3 flex flex-col gap-2 text-meta text-fg-muted">
+              {tr('codex.mcpInput')}
+              <textarea
+                className="min-h-24 rounded-md border border-line bg-subtle p-2 font-mono text-meta text-fg"
+                value={formText}
+                onChange={event => setFormText(event.target.value)}
+              />
+            </label>
+          )}
+          <ApprovalBody request={request} />
 
-        {request.kind === 'plan' &&
-          (request.plan ? (
-            <PlanReview
-              editing={{ sections: planSections, draft: planDraft, setDraft: setPlanDraft }}
-              keys={`${mod}+Enter`}
-              open={planOpen}
-              onClose={() => setPlanOpen(false)}
-              actions={planButtons}
-              title={planSections.find(s => s.title)?.title ?? translateMessage(request.title)}
-            />
-          ) : (
-            <div data-approval-plan className={cn(BODY, 'rounded-lg bg-wall-tint px-4 py-3')}>
-              <Markdown text={tr('session.live.ApprovalCard.noPlanContent')} />
-            </div>
-          ))}
-
-        {request.kind === 'question' && (
-          <div className={cn(BODY, 'flex flex-col gap-3')}>
-            {questions.map((q, qi) => (
-              <div key={q.question} data-question-index={qi}>
-                <div className="mb-1.5 text-list text-fg">
-                  {q.header && (
-                    <span className="mr-1.5 rounded-sm bg-subtle px-1.5 py-0.5 text-label text-fg-muted">
-                      {q.header}
-                    </span>
-                  )}
-                  {q.question}
-                  {q.multiSelect && (
-                    <span className="ml-1 text-meta text-fg-faint">
-                      {tr('session.live.ApprovalCard.selectMultiple')}
-                    </span>
-                  )}
-                </div>
-                <div className="flex flex-col gap-1">
-                  {q.options.map((o, oi) => {
-                    const on = draft(q).picks.includes(o.label)
-                    return (
-                      <button
-                        key={o.label}
-                        type="button"
-                        aria-pressed={on}
-                        data-question-option
-                        onClick={() => update(q, d => pickOption(q, d, o.label))}
-                        className={cn(
-                          'rounded-lg border px-3 py-2 text-left hover:bg-hover',
-                          on ? 'border-accent bg-accent-soft hover:bg-accent-soft' : 'border-line',
-                        )}
-                      >
-                        <span className={cn('flex items-center gap-1.5 text-list', on ? 'text-accent-fg' : 'text-fg')}>
-                          {oi < 9 && <kbd className="shrink-0 font-mono text-label text-fg-faint">{oi + 1}</kbd>}
-                          {displayLabel(o.label)}
-                          {isRecommended(o.label) && (
-                            <span
-                              data-recommended
-                              className="rounded-sm bg-accent-soft px-1.5 py-px text-label text-accent-fg"
-                            >
-                              {tr('question.recommended')}
-                            </span>
-                          )}
-                        </span>
-                        {o.description && <span className="block text-meta text-fg-muted">{o.description}</span>}
-                      </button>
-                    )
-                  })}
-                  {canWriteIn(q) && q.options.length > 0 && (
-                    <button
-                      type="button"
-                      aria-pressed={draft(q).other}
-                      data-question-option
-                      data-question-other
-                      onClick={() => update(q, d => toggleOther(q, d))}
-                      className={cn(
-                        'rounded-lg border px-3 py-2 text-left text-list hover:bg-hover',
-                        draft(q).other
-                          ? 'border-accent bg-accent-soft text-accent-fg hover:bg-accent-soft'
-                          : 'border-line text-fg',
-                      )}
-                    >
-                      {tr('question.other')}
-                    </button>
-                  )}
-                  {canWriteIn(q) && (q.options.length === 0 || draft(q).other) && (
-                    <input
-                      type={q.secret ? 'password' : 'text'}
-                      aria-label={q.question}
-                      placeholder={tr('question.otherPlaceholder')}
-                      autoFocus={q.options.length > 0}
-                      className="rounded-md border border-line bg-subtle px-3 py-2 text-list text-fg placeholder:text-fg-faint"
-                      value={draft(q).text}
-                      onChange={event => {
-                        const text = event.target.value
-                        update(q, d => ({ ...d, text }))
-                      }}
-                      onKeyDown={event => {
-                        if (event.key === 'Enter' && !event.nativeEvent.isComposing && answers && !sent) {
-                          event.preventDefault()
-                          answer({ type: 'answer', answers })
-                        }
-                      }}
-                    />
-                  )}
-                </div>
+          {request.kind === 'plan' &&
+            (request.plan ? (
+              <PlanReview
+                editing={{ sections: planSections, draft: planDraft, setDraft: setPlanDraft }}
+                keys={`${mod}+Enter`}
+                open={planOpen}
+                onClose={() => setPlanOpen(false)}
+                actions={planButtons}
+                title={planSections.find(s => s.title)?.title ?? translateMessage(request.title)}
+              />
+            ) : (
+              <div data-approval-plan className={cn(BODY, 'rounded-lg bg-wall-tint px-4 py-3')}>
+                <Markdown text={tr('session.live.ApprovalCard.noPlanContent')} />
               </div>
             ))}
-          </div>
-        )}
-      </div>
-
-      {failure && (
-        <p role="alert" className="px-4 pb-2 text-meta text-danger">
-          {tr('session.live.ApprovalCard.sendFailed', { p0: translateMessage(failure) })}
-        </p>
+        </div>
       )}
-      {confirmingAll ? (
-        <FullAccessConfirm
-          title={tr('fullAccess.confirm.title')}
-          items={[tr('fullAccess.confirm.allowThis'), tr('fullAccess.confirm.scopeCard')]}
-          cancelLabel={tr('fullAccess.confirm.back')}
-          confirmLabel={tr('fullAccess.confirm.allowThisOk')}
-          disabled={sent}
-          onCancel={() => setConfirmingAll(false)}
-          onConfirm={() => answer({ type: 'allow_all' })}
-          className="rounded-b-xl border-t border-line-subtle bg-hover px-4 pt-2.5 pb-2.5"
+
+      {request.kind === 'question' ? (
+        <QuestionPager
+          questions={questions}
+          sending={sent}
+          mod={mod}
+          onSubmit={answers => answer({ type: 'answer', answers })}
+          onSkipAll={skipQuestion}
+          notice={
+            failure && (
+              <p role="alert" className="px-4 pb-2 text-meta text-danger">
+                {tr('session.live.ApprovalCard.sendFailed', { p0: translateMessage(failure) })}
+              </p>
+            )
+          }
         />
       ) : (
-        <footer className="flex flex-wrap items-center gap-2 rounded-b-xl border-t border-line-subtle bg-wall-tint px-4 py-2.5">
-          {request.kind === 'question' ? (
-            <>
-              <Button
-                variant="primary"
-                disabled={!answers || sent}
-                className="disabled:opacity-50"
-                data-question-submit
-                title={withKeys(tr('approvals.keys.submit'), [mod, 'Enter'])}
-                onClick={() => answers && answer({ type: 'answer', answers })}
-              >
-                {tr('session.live.ApprovalCard.submitAnswers')}{' '}
-              </Button>
-              {recommended && (
-                <Button
-                  variant="outline"
-                  disabled={sent}
-                  data-all-recommended
-                  onClick={() => answer({ type: 'answer', answers: recommended })}
-                >
-                  {tr('question.allRecommended')}
-                </Button>
-              )}
-              <Button
-                variant="ghost"
-                disabled={sent}
-                onClick={() =>
-                  answer({
-                    type: 'deny',
-                    get message() {
-                      return tr('session.live.ApprovalCard.userSkippedThisQuestion')
-                    },
-                  })
-                }
-              >
-                {tr('session.live.ApprovalCard.skip')}{' '}
-              </Button>
-              <span className="ml-auto text-meta text-fg-faint">
-                {tr('approvals.answeredCount', { n: answeredCount(questions, drafts), m: questions.length })}
-              </span>
-            </>
-          ) : request.kind === 'plan' ? (
-            planButtons
-          ) : (
-            <>
-              <Button
-                variant="primary"
-                disabled={sent || request.canAllow === false || (request.formSchema !== undefined && !formContent)}
-                title={withKeys(tr('approvals.keys.allowOnce'), [mod, 'Enter'])}
-                onClick={() =>
-                  answer(request.formSchema !== undefined ? { type: 'form', content: formContent! } : { type: 'allow' })
-                }
-              >
-                {tr('session.live.ApprovalCard.allowOnce')}{' '}
-              </Button>
-              {request.alwaysScopes.length > 0 && (
-                <AlwaysAllowButton
-                  scopes={request.alwaysScopes}
-                  keyScope={alwaysScope}
-                  shortcut={[mod, 'Shift', 'Enter']}
-                  disabled={sent}
-                  onPick={scope => answer({ type: 'allow_always', scope })}
-                />
-              )}
-              <Button
-                variant="ghost"
-                disabled={sent}
-                title={withKeys(tr('approvals.keys.deny'), [mod, '⌫'])}
-                onClick={() => answer({ type: 'deny' })}
-              >
-                {tr('session.live.ApprovalCard.deny')}{' '}
-              </Button>
-              {request.canAllowAll && (
-                <Button
-                  variant="outline"
-                  className="ml-auto"
-                  disabled={sent}
-                  title={tr('session.live.ApprovalCard.allowAllHint')}
-                  onClick={() => setConfirmingAll(true)}
-                >
-                  {tr('session.live.ApprovalCard.allowAll')}
-                </Button>
-              )}
-            </>
+        <>
+          {failure && (
+            <p role="alert" className="px-4 pb-2 text-meta text-danger">
+              {tr('session.live.ApprovalCard.sendFailed', { p0: translateMessage(failure) })}
+            </p>
           )}
-        </footer>
+          {confirmingAll ? (
+            <FullAccessConfirm
+              title={tr('fullAccess.confirm.title')}
+              items={[tr('fullAccess.confirm.allowThis'), tr('fullAccess.confirm.scopeCard')]}
+              cancelLabel={tr('fullAccess.confirm.back')}
+              confirmLabel={tr('fullAccess.confirm.allowThisOk')}
+              disabled={sent}
+              onCancel={() => setConfirmingAll(false)}
+              onConfirm={() => answer({ type: 'allow_all' })}
+              className="rounded-b-xl border-t border-line-subtle bg-hover px-4 pt-2.5 pb-2.5"
+            />
+          ) : (
+            <footer className="flex flex-wrap items-center gap-2 rounded-b-xl border-t border-line-subtle bg-wall-tint px-4 py-2.5">
+              {request.kind === 'plan' ? (
+                planButtons
+              ) : (
+                <>
+                  <Button
+                    variant="primary"
+                    disabled={sent || request.canAllow === false || (request.formSchema !== undefined && !formContent)}
+                    title={withKeys(tr('approvals.keys.allowOnce'), [mod, 'Enter'])}
+                    onClick={() =>
+                      answer(
+                        request.formSchema !== undefined ? { type: 'form', content: formContent! } : { type: 'allow' },
+                      )
+                    }
+                  >
+                    {tr('session.live.ApprovalCard.allowOnce')}{' '}
+                  </Button>
+                  {request.alwaysScopes.length > 0 && (
+                    <AlwaysAllowButton
+                      scopes={request.alwaysScopes}
+                      keyScope={alwaysScope}
+                      shortcut={[mod, 'Shift', 'Enter']}
+                      disabled={sent}
+                      onPick={scope => answer({ type: 'allow_always', scope })}
+                    />
+                  )}
+                  <Button
+                    variant="ghost"
+                    disabled={sent}
+                    title={withKeys(tr('approvals.keys.deny'), [mod, '⌫'])}
+                    onClick={() => answer({ type: 'deny' })}
+                  >
+                    {tr('session.live.ApprovalCard.deny')}{' '}
+                  </Button>
+                  {request.canAllowAll && (
+                    <Button
+                      variant="outline"
+                      className="ml-auto"
+                      disabled={sent}
+                      title={tr('session.live.ApprovalCard.allowAllHint')}
+                      onClick={() => setConfirmingAll(true)}
+                    >
+                      {tr('session.live.ApprovalCard.allowAll')}
+                    </Button>
+                  )}
+                </>
+              )}
+            </footer>
+          )}
+        </>
       )}
     </section>
   )
