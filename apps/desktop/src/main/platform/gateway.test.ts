@@ -991,6 +991,29 @@ describe('Antigravity 的 Gemini 请求（docs/antigravity-engine.md §13）', (
     expect(new Headers(init.headers).get('X-PixelSky-Group')).toBe('32')
   })
 
+  it('去掉上游的 `: ping` 注释行（agy 见到就报 invalid stream chunk、断开重发），事件被拆在两块里也照样拼好', async () => {
+    const body = new ReadableStream({
+      start(c) {
+        const enc = new TextEncoder()
+        c.enqueue(enc.encode('data: {"a":1}\r\n\r\n: ping\n\nda'))
+        c.enqueue(enc.encode('ta: {"b":2}\r\n\r\n: ping'))
+        c.close()
+      },
+    })
+    const base = await start(
+      'antigravity',
+      async () => new Response(body, { headers: { 'Content-Type': 'text/event-stream' } }),
+    )
+    const res = await fetch(base + '/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse', {
+      method: 'POST',
+      headers: { 'x-goog-api-key': 'local-secret' },
+      body: '{"contents":[]}',
+    })
+    const text = await res.text()
+    expect(text).not.toContain('ping')
+    expect(text).toBe('data: {"a":1}\r\n\r\n\ndata: {"b":2}\r\n\r\n')
+  })
+
   it('密钥不对 401、别的引擎 403、不认识的方法 404，都不转发', async () => {
     const upstream = vi.fn(async () => new Response('{}'))
     let base = await start('antigravity', upstream)
