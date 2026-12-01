@@ -35,6 +35,10 @@ export const channelMessages = {
     zh: '还没有消息，@一个 AI 成员开始协作',
     en: 'No messages yet. @mention an AI member to get started.',
   },
+  'channels.intro.noAgents': {
+    zh: '还没有消息。先在右上角添加一个 AI 成员，再在消息里 @ 它派活',
+    en: 'No messages yet. Add an AI member (top right), then @mention it to hand off work.',
+  },
   'channels.today': { zh: '今天', en: 'Today' },
   'channels.yesterday': { zh: '昨天', en: 'Yesterday' },
   'channels.newMessages': { zh: '新消息', en: 'New messages' },
@@ -561,7 +565,7 @@ export const channelMessages = {
     zh: '比如：帮我审 PR，只提意见不改代码，用便宜点的模型',
     en: 'e.g. Review my PRs, comment only, no code changes, use a cheaper model',
   },
-  'channels.agent.quick.fill': { zh: '填好', en: 'Fill in' },
+  'channels.agent.quick.fill': { zh: 'AI 配好', en: 'AI fill' },
   'channels.agent.quick.stop': { zh: '停止', en: 'Stop' },
   'channels.agent.quick.example1': {
     zh: '前端开发，改 React 组件和样式，可以直接改文件',
@@ -1229,7 +1233,6 @@ export const channelMessages = {
   'channels.flow.status.paused': { zh: '已暂停', en: 'Paused' },
   'channels.flow.status.done': { zh: '已完成', en: 'Done' },
   'channels.flow.status.stopped': { zh: '已停止', en: 'Stopped' },
-  'channels.flow.draftSettings': { zh: '运行设置', en: 'Run settings' },
   'channels.flow.step.waitDeps': { zh: '等 {steps} 交付', en: 'Waiting for {steps}' },
   'channels.flow.step.notStarted': { zh: '未开始', en: 'Not started' },
   'channels.flow.step.running': { zh: '进行中', en: 'Running' },
@@ -1262,10 +1265,6 @@ export const channelMessages = {
   'channels.plan.leadDraft': {
     zh: '计划出好了，还没开工。标「建议」的是我替你定的，哪里不对直接说或在卡上改。',
     en: "The plan is ready; nothing has started. Items marked Suggested are my picks — say so or edit the card if anything's off.",
-  },
-  'channels.plan.suggestedNote': {
-    zh: '✦ {name} 替你定的，哪里不对直接改',
-    en: "✦ Filled in by {name} — edit anything that's off",
   },
   'channels.plan.answered': { zh: '已回答 {n} 件', en: '{n} answered' },
   'channels.plan.collapse': { zh: '收起', en: 'Collapse' },

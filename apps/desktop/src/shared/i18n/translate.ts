@@ -98,6 +98,7 @@ import { channelSlashMessages } from './channelSlashMessages'
 import { channelMiscMessages } from './channelMiscMessages'
 import { agentsSettingsMessages } from './agentsSettingsMessages'
 import { channelLimitsMessages } from './channelLimitsMessages'
+import { channelWorkspaceMessages } from './channelWorkspaceMessages'
 import { channelLandUiMessages } from './channelLandUiMessages'
 import { wakeupMessages } from './wakeupMessages'
 import { runnerMessages } from './runnerMessages'
@@ -206,6 +207,7 @@ export const allMessages = {
   ...channelMiscMessages,
   ...agentsSettingsMessages,
   ...channelLimitsMessages,
+  ...channelWorkspaceMessages,
   ...channelLandUiMessages,
   ...wakeupMessages,
   ...runnerMessages,

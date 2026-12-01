@@ -103,6 +103,7 @@ import { channelSlashMessages } from '../../../shared/i18n/channelSlashMessages'
 import { channelMiscMessages } from '../../../shared/i18n/channelMiscMessages'
 import { agentsSettingsMessages } from '../../../shared/i18n/agentsSettingsMessages'
 import { channelLimitsMessages } from '../../../shared/i18n/channelLimitsMessages'
+import { channelWorkspaceMessages } from '../../../shared/i18n/channelWorkspaceMessages'
 import { channelLandUiMessages } from '../../../shared/i18n/channelLandUiMessages'
 import { wakeupMessages } from '../../../shared/i18n/wakeupMessages'
 import { runnerMessages } from '../../../shared/i18n/runnerMessages'
@@ -210,6 +211,7 @@ const dictionaries: Record<string, Record<string, unknown>> = {
   channelMiscMessages,
   agentsSettingsMessages,
   channelLimitsMessages,
+  channelWorkspaceMessages,
   channelLandUiMessages,
   wakeupMessages,
   runnerMessages,

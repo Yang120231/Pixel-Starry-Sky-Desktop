@@ -163,6 +163,42 @@ describe('协作频道：说明和置顶（docs/ui/channels-local-ai.md §3.1 #9
     await c.update(channelId, { notes: '   ' })
     expect(c.state().channels[0].notes).toBeNull()
   })
+  it('工作区文件夹和频道里的职责（docs/ui/channel-workspace.md）：建频道时带上、可以改，派活提示词里写明', async () => {
+    const c = await open()
+    const memberId = await c.saveMember(null, agent('前端助手', { instructions: '写前端' }))
+    const channelId = await c.create({
+      name: '工作区',
+      projectId: 'p1',
+      folders: [
+        { path: 'D:/web', note: '桌面端' },
+        { path: 'D:/design', note: '切图', readOnly: true },
+      ],
+      memberIds: [memberId],
+    })
+    await c.update(channelId, { roles: { [memberId]: { duty: '  登录页 UI  ' }, nobody: { duty: 'x' } } })
+    expect(c.state().channels[0]).toMatchObject({
+      folders: [
+        { path: 'D:/web', note: '桌面端' },
+        { path: 'D:/design', note: '切图', readOnly: true },
+      ],
+      roles: { [memberId]: { duty: '登录页 UI' } },
+    })
+    await c.post(channelId, { text: '@前端助手 改一下登录页', clientId: 'w1' })
+    await settle()
+    const [send] = engine.sends()
+    expect(send.text).toContain('你的职责：\n写前端')
+    expect(send.text).toContain('你在这个频道里负责：\n登录页 UI')
+    expect(send.text).toContain('- D:/web（主目录；你在这里干活）：桌面端')
+    expect(send.text).toContain('- D:/design（只读，不要改这里的任何文件）：切图')
+  })
+  it('没设过工作区的老频道：工作区是默认项目的文件夹', async () => {
+    const c = await open()
+    await c.create({ name: '老频道', projectId: 'p1' })
+    await c.create({ name: '没项目' })
+    const byName = new Map(c.state().channels.map(x => [x.name, x]))
+    expect(byName.get('老频道')?.folders).toEqual([{ path: 'D:/web' }])
+    expect(byName.get('没项目')?.folders).toEqual([])
+  })
   it('置顶：只能置顶文字消息，同一条不重复，可以取消，最多 10 条；重启后还在', async () => {
     const c = await open()
     const channelId = await c.create({ name: '置顶' })

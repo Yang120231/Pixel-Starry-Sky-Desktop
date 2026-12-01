@@ -41,6 +41,7 @@ import type {
   AgentMember,
   Channel,
   ChannelInput,
+  ChannelFolder,
   ChannelNotify,
   ChannelMember,
   ChannelMessage,
@@ -114,6 +115,7 @@ import {
 } from '../../../shared/types/channels'
 import { countsUnread, threadMessages, threadRootOf } from '../../../shared/channels/threads'
 import { cleanAvatar } from '../../../shared/channels/avatar'
+import { cleanFolders, cleanRoles, workspaceText } from '../../../shared/channels/workspace'
 import { removeFlowStep, removePlan } from '../../../shared/channels/flowEdit'
 import { checkProblems, fixRequest, type CheckRun } from '../../../shared/types/checks'
 import { FLOW_TEMPLATES, reviewSkippable } from '../../../shared/channels/flowTemplate'
@@ -637,6 +639,21 @@ export class Channels {
     return this.deps.projects().find(p => p.id === member.projectId)?.path ?? member.projectId
   }
 
+  /** 频道的工作区文件夹：没设过时是默认项目的文件夹（docs/ui/channel-workspace.md） */
+  private foldersOf(c: StoredChannel): ChannelFolder[] {
+    if (c.folders) return c.folders
+    const path = c.projectId ? this.deps.projects().find(p => p.id === c.projectId)?.path : undefined
+    return path ? [{ path }] : []
+  }
+
+  /** 派活提示词里的工作区一段和成员在这个频道的职责 */
+  private workspaceOf(c: StoredChannel, member: AgentConfig): { workspace: string; duty: string } {
+    return {
+      workspace: workspaceText(this.foldersOf(c), this.projectPath(member), this.deps.locale() === 'en-US'),
+      duty: c.roles?.[member.id]?.duty ?? '',
+    }
+  }
+
   private dirtyError(member: AgentConfig): string {
     return `${DIRTY_ERROR}（${this.projectPath(member)}）`
   }
@@ -791,6 +808,8 @@ export class Channels {
         usage: this.channelUsage.get(c.id) ?? null,
         project: c.projectId ? (projects.get(c.projectId)?.name ?? null) : null,
         projectId: c.projectId,
+        folders: this.foldersOf(c),
+        roles: c.roles ?? {},
         scope: 'local' as const,
         memberIds: c.memberIds,
         createdAt: c.createdAt,
@@ -1100,6 +1119,7 @@ export class Channels {
       name,
       topic: typeof raw.topic === 'string' && raw.topic.trim() ? raw.topic.trim().slice(0, TOPIC_MAX) : null,
       projectId: typeof raw.projectId === 'string' && raw.projectId ? raw.projectId : null,
+      ...(Array.isArray(raw.folders) ? { folders: cleanFolders(raw.folders) } : {}),
       memberIds: [SELF_ID, ...new Set(agents)],
       // 牵头派活自动放行按全局策略（docs/ui/channels-lead-auto-approve.md §2.2）
       leadAuto: { ...DEFAULT_LEAD_AUTO, on: this.store.leadAutoPolicy === 'on' },
@@ -1120,6 +1140,10 @@ export class Channels {
       notes?: string | null
       notify?: ChannelNotify
       projectId?: string | null
+      /** 工作区文件夹，第一个是主目录（只有本机频道，docs/ui/channel-workspace.md） */
+      folders?: unknown[]
+      /** 成员在这个频道里负责什么（只有本机频道）：整份一起存 */
+      roles?: unknown
       /** 归档 / 恢复（只有本机频道） */
       archived?: boolean
       /** 允许 AI 成员互相派活（只有本机频道） */
@@ -1195,6 +1219,8 @@ export class Channels {
     }
     if (patch.projectId !== undefined)
       c.projectId = typeof patch.projectId === 'string' && patch.projectId ? patch.projectId : null
+    if (patch.folders !== undefined) c.folders = cleanFolders(patch.folders)
+    if (patch.roles !== undefined) c.roles = cleanRoles(patch.roles, c.memberIds)
     if (patch.notify !== undefined) {
       if (patch.notify !== 'all' && patch.notify !== 'important' && patch.notify !== 'mute')
         throw new Error('提醒设置无效')
@@ -1950,6 +1976,7 @@ export class Channels {
       pinned: this.pinnedLines(c),
       author: relay ? relay.author : this.nameOf(SELF_ID),
       instructions: member.instructions,
+      ...this.workspaceOf(c, member),
       history: historyLines(list, {
         beforeId: source.id,
         since,
@@ -4076,12 +4103,14 @@ export class Channels {
           ? delivered.filter(s => step.deps.includes(s.id) || s.role === 'research' || s.role === 'brief')
           : delivered.filter(s => step.deps.includes(s.id))
     const target = step.target ? flow.steps.find(s => s.id === step.target) : undefined
+    const stepMember = this.member(step.memberId)
     return flowStepPrompt({
       locale,
       channel: { name: c.name, topic: c.topic },
       notes: c.notes ?? null,
       pinned: this.pinnedLines(c),
       instructions: this.member(step.memberId)?.instructions ?? '',
+      ...(stepMember ? this.workspaceOf(c, stepMember) : {}),
       flow: flow.title,
       brief: flow.brief ?? null,
       lines: flow.steps.map(s => ({

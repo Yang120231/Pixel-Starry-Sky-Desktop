@@ -263,6 +263,18 @@ export interface AgentMember {
 
 export type ChannelMember = HumanMember | AgentMember
 
+/** 频道工作区里的一个文件夹（docs/ui/channel-workspace.md）：AI 成员能进的目录，带一句用途；只读的只看不改 */
+export interface ChannelFolder {
+  path: string
+  note?: string | null
+  readOnly?: boolean
+}
+
+/** 成员在这个频道里负责什么（docs/ui/channel-workspace.md）：派活时带上，不改成员自己的职责 */
+export interface ChannelRole {
+  duty?: string | null
+}
+
 export interface Channel {
   id: string
   name: string
@@ -271,6 +283,10 @@ export interface Channel {
   project?: string | null
   /** 默认项目：添加 AI 成员时预选（只有真实数据有） */
   projectId?: string | null
+  /** 工作区文件夹，第一个是主目录（只有本机频道有）；没设过时是默认项目的文件夹 */
+  folders?: ChannelFolder[]
+  /** 成员在这个频道里负责什么（键是成员 id，只有本机频道有） */
+  roles?: Record<string, ChannelRole>
   /** local = 本机 AI 协作；team = 团队频道（Phase C） */
   scope: 'local' | 'team'
   /** 频道说明：每次派活都带上（docs/ui/channels-local-ai.md §3.1 #9；只有本机频道有） */
@@ -1324,6 +1340,8 @@ export interface ChannelInput {
   name: string
   topic?: string | null
   projectId?: string | null
+  /** 工作区文件夹，第一个是主目录（只有本机频道） */
+  folders?: ChannelFolder[]
   /** 新建时加进来的已有 AI 成员 */
   memberIds?: string[]
   /** Phase C：建在哪个团队里；不写是本机频道 */

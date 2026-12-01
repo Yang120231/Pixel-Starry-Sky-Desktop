@@ -1,7 +1,7 @@
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr, translateMessage } from '../../i18n/core'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Hash, Info, UserMinus, UserPlus, Users } from 'lucide-react'
+import { Folder, Hash, Info, Sparkles, UserMinus, UserPlus, Users, type LucideIcon } from 'lucide-react'
 import { Spinner, useToast } from '@/ui'
 import type {
   Channel,
@@ -19,7 +19,7 @@ import { ChannelTaskCard, type TaskCardActions } from './ChannelTaskCard'
 import { ChannelFlowCard } from './ChannelFlowCard'
 import { FlowReceipt } from './FlowReceipt'
 import { PlannerHandoff, PlannerRow } from './PlannerRow'
-import { channelActions, useChannels } from './store'
+import { channelActions, useChannels, type DetailsSection } from './store'
 import { canPin, myRole } from './teamModel'
 import { useFollowBottom } from './useFollowBottom'
 import { ImagePendingRows } from './ImagePendingRows'
@@ -299,12 +299,26 @@ export function ChannelTimeline({
     >
       <div className="conversation-inset conversation-reading flex flex-col pt-6 pb-4">
         <header className="conversation-message mb-2 flex flex-col gap-2">
-          <span className="flex size-11 items-center justify-center rounded-xl bg-subtle text-fg-muted">
+          <span className="flex size-12 items-center justify-center rounded-xl bg-accent-soft text-accent-fg">
             {channel.scope === 'team' ? <Users size={20} strokeWidth={1.5} /> : <Hash size={20} strokeWidth={1.5} />}
           </span>
-          <h2 className="text-section font-semibold text-fg">{tr('channels.intro.title', { name: channel.name })}</h2>
+          <h2 className="mt-1 text-[calc(20px*var(--font-scale,1)*var(--density,1))] font-semibold text-fg">
+            {tr('channels.intro.title', { name: channel.name })}
+          </h2>
           {channel.topic && <p className="text-list text-fg-muted">{channel.topic}</p>}
-          {messages.length === 0 && <p className="text-list text-fg-faint">{tr('channels.intro.noMessages')}</p>}
+          {channel.scope === 'local' && !channel.archivedAt && messages.length === 0 && (
+            <IntroShortcuts channel={channel} agents={channelMembers.filter(m => m.kind === 'agent').length} />
+          )}
+          {messages.length === 0 && (
+            <p className="text-list text-fg-muted">
+              {tr(
+                // 本机频道还没 AI 成员：指到顶栏的「添加 AI 成员」
+                channel.scope === 'local' && !channel.archivedAt && !channelMembers.some(m => m.kind === 'agent')
+                  ? 'channels.intro.noAgents'
+                  : 'channels.intro.noMessages',
+              )}
+            </p>
+          )}
         </header>
         {more && (
           <div className="conversation-message mb-2 flex justify-center">
@@ -425,6 +439,47 @@ export function ChannelTimeline({
         )}
         <ImagePendingRows channelId={channel.id} threadId={null} />
       </div>
+    </div>
+  )
+}
+
+/** 频道开头的三个快捷入口（docs/ui/channel-workspace.md §3）：点了打开详情栏并滚到那一段 */
+function IntroShortcuts({ channel, agents }: { channel: Channel; agents: number }) {
+  useI18n()
+  const items: { section: DetailsSection; icon: LucideIcon; title: string; hint: string }[] = [
+    {
+      section: 'notes',
+      icon: Sparkles,
+      title: tr(channel.notes ? 'channels.detail.notes' : 'channels.intro.setNotes'),
+      hint: tr('channels.intro.setNotesHint'),
+    },
+    {
+      section: 'folders',
+      icon: Folder,
+      title: tr('channels.detail.folders'),
+      hint: tr('channels.intro.foldersN', { n: channel.folders?.length ?? 0 }),
+    },
+    {
+      section: 'members',
+      icon: Users,
+      title: tr('channels.detail.members'),
+      hint: tr('channels.intro.membersN', { n: agents }),
+    },
+  ]
+  return (
+    <div data-channel-shortcuts="" className="mt-1 flex flex-wrap gap-2">
+      {items.map(({ section, icon: Icon, title, hint }) => (
+        <button
+          key={section}
+          type="button"
+          onClick={() => channelActions.requestDetails(section)}
+          className="press flex items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-list text-fg hover:border-line-strong"
+        >
+          <Icon size={14} strokeWidth={1.5} className="text-fg-muted" />
+          {title}
+          <span className="text-meta text-fg-faint">{hint}</span>
+        </button>
+      ))}
     </div>
   )
 }

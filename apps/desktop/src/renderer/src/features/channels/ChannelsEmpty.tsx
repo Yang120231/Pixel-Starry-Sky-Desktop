@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { Button, useComingSoon } from '@/ui'
 import type { AgentMember } from '@/data/types'
 import { channelsLive } from './store'
-import { ChannelDialog } from './ChannelDialogs'
+import { NewChannelDialog } from './NewChannelDialog'
 import { AgentsDialog } from '@/features/settings/AgentsSection'
 
 /** 没有频道时的整页空状态（docs/ui/channels.md §8） */
@@ -39,7 +39,7 @@ export function ChannelsEmpty({ agents, teams }: { agents: readonly AgentMember[
         </Button>
       )}
       {managing && <AgentsDialog onClose={() => setManaging(false)} />}
-      {creating && <ChannelDialog channel={null} agents={agents} onClose={() => setCreating(false)} />}
+      {creating && <NewChannelDialog agents={agents} onClose={() => setCreating(false)} />}
     </div>
   )
 }

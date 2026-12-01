@@ -231,6 +231,10 @@ export interface DispatchInput {
   pinned?: string[]
   author: string
   instructions: string
+  /** 成员在这个频道里负责什么（docs/ui/channel-workspace.md）：写了就和成员自己的职责一起带上 */
+  duty?: string
+  /** 工作区一段（shared/channels/workspace.ts 的 workspaceText） */
+  workspace?: string
   history: string[]
   /** 被引用的消息（一定带上） */
   quoted: string | null
@@ -361,6 +365,8 @@ export function dispatchPrompt(input: DispatchInput): string {
         (together ? `\nThis message went to every AI member in the channel; ${together.join(', ')} got it too.` : ''),
     )
     if (input.instructions.trim()) parts.push(`Your role:\n${input.instructions.trim()}`)
+    if (input.duty?.trim()) parts.push(`Your part in this channel:\n${input.duty.trim()}`)
+    if (input.workspace) parts.push(input.workspace)
     if (input.notes?.trim()) parts.push(`Channel guidelines (follow them for every task here):\n${input.notes.trim()}`)
     if (pinned.length) parts.push(`Pinned reference in this channel:\n${pinned.map(p => `- ${p}`).join('\n')}`)
     if (input.history.length) parts.push(`Recent discussion (oldest first):\n${input.history.join('\n')}`)
@@ -380,6 +386,8 @@ export function dispatchPrompt(input: DispatchInput): string {
         (together ? `\n这条消息发给了频道里全体 AI 成员，${together.join('、')} 也同时收到了。` : ''),
     )
     if (input.instructions.trim()) parts.push(`你的职责：\n${input.instructions.trim()}`)
+    if (input.duty?.trim()) parts.push(`你在这个频道里负责：\n${input.duty.trim()}`)
+    if (input.workspace) parts.push(input.workspace)
     if (input.notes?.trim()) parts.push(`频道说明（这个频道里每项活都要照着做）：\n${input.notes.trim()}`)
     if (pinned.length) parts.push(`频道里置顶的资料：\n${pinned.map(p => `- ${p}`).join('\n')}`)
     if (input.history.length) parts.push(`最近的讨论（从旧到新）：\n${input.history.join('\n')}`)
@@ -577,6 +585,8 @@ export interface FlowStepPromptInput {
   notes?: string | null
   pinned?: string[]
   instructions: string
+  duty?: string
+  workspace?: string
   flow: string
   /** 分工提案里定下来的要点和还没定的 */
   brief?: FlowBriefInput | null
@@ -679,6 +689,8 @@ export function flowStepPrompt(input: FlowStepPromptInput): string {
     return [
       `You are doing one step of the flow "${input.flow}" in the channel #${channel.name}.${channel.topic ? ` (Channel topic: ${channel.topic})` : ''}`,
       input.instructions.trim() ? `Your role:\n${input.instructions.trim()}` : '',
+      input.duty?.trim() ? `Your part in this channel:\n${input.duty.trim()}` : '',
+      input.workspace ?? '',
       input.notes?.trim() ? `Channel guidelines:\n${input.notes.trim()}` : '',
       pinned.length ? `Pinned reference:\n${pinned.map(p => `- ${p}`).join('\n')}` : '',
       briefText(input.brief, locale),
@@ -716,6 +728,8 @@ export function flowStepPrompt(input: FlowStepPromptInput): string {
   return [
     `你在协作频道 #${channel.name} 里做流程「${input.flow}」的一步。${channel.topic ? `（频道主题：${channel.topic}）` : ''}`,
     input.instructions.trim() ? `你的职责：\n${input.instructions.trim()}` : '',
+    input.duty?.trim() ? `你在这个频道里负责：\n${input.duty.trim()}` : '',
+    input.workspace ?? '',
     input.notes?.trim() ? `频道说明：\n${input.notes.trim()}` : '',
     pinned.length ? `频道里置顶的资料：\n${pinned.map(p => `- ${p}`).join('\n')}` : '',
     briefText(input.brief, locale),
