@@ -698,6 +698,7 @@ export function ChannelMembers({
   return (
     <aside
       aria-label={tr('channels.members.title')}
+      data-channel-panel=""
       className="flex h-full w-[300px] flex-col border-l border-line-subtle"
     >
       <div className="flex h-11 shrink-0 items-center justify-between gap-1 pr-2 pl-4">

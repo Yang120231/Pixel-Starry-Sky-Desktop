@@ -110,12 +110,13 @@ import {
   AGENT_TOOLS_MAX,
   SYSTEM_AUTHOR,
   usesTaskCopies,
+  followsChannel,
   type AgentTools,
   type ChannelAlert,
 } from '../../../shared/types/channels'
 import { countsUnread, threadMessages, threadRootOf } from '../../../shared/channels/threads'
 import { cleanAvatar } from '../../../shared/channels/avatar'
-import { cleanFolders, cleanRoles, workspaceText } from '../../../shared/channels/workspace'
+import { cleanFolders, cleanRoles, samePath, workspaceText } from '../../../shared/channels/workspace'
 import { removeFlowStep, removePlan } from '../../../shared/channels/flowEdit'
 import { checkProblems, fixRequest, type CheckRun } from '../../../shared/types/checks'
 import { FLOW_TEMPLATES, reviewSkippable } from '../../../shared/channels/flowTemplate'
@@ -390,6 +391,8 @@ export interface ChannelsDeps {
   alertTimer?: boolean
   /** 本机最近 30 天的全部用量记录（成员、频道用量，docs/ui/channels-local-rest.md §3.2）；没接时不算 */
   usageRecords?: (now: number) => Promise<UsageRecord[]>
+  /** 把文件夹登记成本机项目（跟着频道的成员在频道主目录干活），返回项目 id；没接时不登记，退回成员自己的项目 */
+  addProject?: (path: string) => Promise<string>
   /** 流程里并行的步骤用 Git 副本（docs/ui/channels-pipeline.md §6.4）；没接时都在主目录做 */
   copies?: {
     create(
@@ -649,17 +652,84 @@ export class Channels {
   /** 派活提示词里的工作区一段和成员在这个频道的职责 */
   private workspaceOf(c: StoredChannel, member: AgentConfig): { workspace: string; duty: string } {
     return {
-      workspace: workspaceText(this.foldersOf(c), this.projectPath(member), this.deps.locale() === 'en-US'),
+      workspace: workspaceText(this.foldersOf(c), this.workDirOf(c, member).path, this.deps.locale() === 'en-US'),
       duty: c.roles?.[member.id]?.duty ?? '',
     }
   }
 
-  private dirtyError(member: AgentConfig): string {
-    return `${DIRTY_ERROR}（${this.projectPath(member)}）`
+  /** 拟计划提示词里的工作区一段：拟计划的成员不在了就只列文件夹 */
+  private planWorkspace(c: StoredChannel, memberId: string): { workspace?: string } {
+    const member = this.member(memberId)
+    const workspace = workspaceText(
+      this.foldersOf(c),
+      member ? this.workDirOf(c, member).path : null,
+      this.deps.locale() === 'en-US',
+    )
+    return workspace ? { workspace } : {}
   }
 
-  /** 流程里按项目分开算副本（docs/ui/channels-pipeline.md §6.4）：成员不在了算单独一个 */
-  private readonly projectOf = (memberId: string): string => this.member(memberId)?.projectId ?? `?${memberId}`
+  /**
+   * 成员在这个频道里在哪干活（动态绑定路径）：跟着频道的在工作区主目录；固定的、绑了副本的、从会话加入的、远程的、
+   * 频道没设工作区或主目录只读的在自己的项目里。projectId：主目录还没登记成项目时 null（开会话时再登记）
+   */
+  private workDirOf(c: StoredChannel | undefined, member: AgentConfig): { projectId: string | null; path: string } {
+    const own = { projectId: member.projectId, path: this.projectPath(member) }
+    if (!c || !followsChannel(member)) return own
+    const main = this.foldersOf(c)[0]
+    if (!main || main.readOnly || samePath(main.path, own.path)) return own
+    const p = this.deps
+      .projects()
+      .find(x => samePath(x.path, main.path) && this.deps.machineOf(x.id) === member.machineId)
+    return { projectId: p?.id ?? null, path: p?.path ?? main.path }
+  }
+
+  /** 比较「是不是同一个目录」用：登记了的用项目 id，没登记的用路径 */
+  private workDirKey(c: StoredChannel | undefined, member: AgentConfig): string {
+    const dir = this.workDirOf(c, member)
+    return dir.projectId ?? `path:${dir.path.replace(/\\/g, '/').toLowerCase()}`
+  }
+
+  /** 一项活在哪个项目里做：开过会话的按记下的；队友派来的按成员自己的项目 */
+  private runProject(run: TaskRun, member: AgentConfig): string {
+    if (run.projectId) return run.projectId
+    if (run.team) return member.projectId
+    return this.workDirOf(this.store.channels.get(run.channelId), member).projectId ?? member.projectId
+  }
+
+  /** 开会话前定下在哪个项目，主目录还没登记时返回 null（要 registerDir 登记） */
+  private knownProject(run: TaskRun, member: AgentConfig): string | null {
+    if (run.projectId) return run.projectId
+    if (run.team) return member.projectId
+    return this.workDirOf(this.store.channels.get(run.channelId), member).projectId
+  }
+
+  /** 把频道主目录登记成项目；没接、登记不了退回成员自己的项目 */
+  private async registerDir(run: TaskRun, member: AgentConfig): Promise<string> {
+    const dir = this.workDirOf(this.store.channels.get(run.channelId), member)
+    if (!this.deps.addProject) return member.projectId
+    try {
+      return await this.deps.addProject(dir.path)
+    } catch (e) {
+      this.deps.log?.('登记频道主目录失败，在成员自己的项目里做', e)
+      return member.projectId
+    }
+  }
+
+  private pathOfProject(projectId: string): string {
+    return this.deps.projects().find(p => p.id === projectId)?.path ?? projectId
+  }
+
+  private dirtyError(projectId: string): string {
+    return `${DIRTY_ERROR}（${this.pathOfProject(projectId)}）`
+  }
+
+  /** 流程里按项目分开算副本（docs/ui/channels-pipeline.md §6.4）：按成员在这个频道实际干活的目录；成员不在了算单独一个 */
+  private projectOf(c: StoredChannel | undefined): (memberId: string) => string {
+    return memberId => {
+      const m = this.member(memberId)
+      return m ? this.workDirKey(c, m) : `?${memberId}`
+    }
+  }
 
   private nameOf = (id: string): string => (id === SELF_ID ? this.deps.selfName() : (this.member(id)?.name ?? '?'))
 
@@ -1359,6 +1429,7 @@ export class Channels {
       copyId: raw.copyId ?? null,
       ...(raw.copyPerTask === true ? { copyPerTask: true } : {}),
       ...(raw.sameDir === 'copy' || raw.sameDir === 'together' ? { sameDir: raw.sameDir } : {}),
+      ...(raw.pinDir === true ? { pinDir: true } : {}),
       settings,
       instructions: (typeof raw.instructions === 'string' ? raw.instructions : '').slice(0, INSTRUCTIONS_MAX),
       mode: raw.mode === 'shared' ? 'shared' : 'per-task',
@@ -2670,7 +2741,7 @@ export class Channels {
     }
     // 会话按开的时候的成员设置跑：成员改过引擎、模型、权限、强度、线路的，或会话里被改过权限的，不接着用
     const record = snapshot.record
-    if (record.projectId !== member.projectId || record.engine !== member.engine) return null
+    if (record.projectId !== this.runProject(run, member) || record.engine !== member.engine) return null
     const want = {
       ...member.settings,
       permissionMode: member.settings.permissionMode ?? this.deps.defaultMode?.(member.engine),
@@ -2877,9 +2948,27 @@ export class Channels {
       const planning = !!current.flow && !current.flow.stepId
       // 队友在我自己开的会话上追加要求（前几轮是我派的、没有限制）：不接着用那个会话，按限制新开一个
       if (!this.sessionExists(sessionId) || (rules && !guard)) {
-        // 流程里的步骤每步新开会话（docs/ui/channels-pipeline.md §4.2）；拟计划在成员设置的会话里做（D368）
+        // 先定在哪个项目里做（跟着频道的成员在频道主目录，没登记的现在登记），之后副本、会话都按它
+        // 已登记的不 await（刚结束一轮的共用会话还要按「空着」接着用，D368）
+        if (!current.projectId) {
+          let projectId = this.knownProject(current, member)
+          if (!projectId) {
+            projectId = await this.registerDir(current, member)
+            const back = this.store.runs.get(run.taskId)
+            if (!back || back.phase !== 'sent' || back.clientMessageId !== cmid) return
+            current = back
+          }
+          current = { ...current, projectId }
+          this.store.runs.set(run.taskId, current)
+        }
+        const project = current.projectId!
+        // 流程里的步骤每步新开会话（docs/ui/channels-pipeline.md §4.2）；拟计划在成员设置的会话里做（D368）。
+        // 共用会话开在成员自己的项目里：这次在别的目录做就新开
         const shared =
-          member.mode === 'shared' && !rules && (!current.flow || (planning && this.planInShared(current, member)))
+          member.mode === 'shared' &&
+          !rules &&
+          project === member.projectId &&
+          (!current.flow || (planning && this.planInShared(current, member)))
         sessionId = shared && this.sessionExists(member.sharedSessionId) ? member.sharedSessionId : null
         // 自动派出的活、牵头的唤醒卡：接着用成员在这个频道最近的对话（docs/ui/channels-lead-auto-approve.md §2.1）
         if (!sessionId && !rules && !current.flow && !current.team) {
@@ -2918,6 +3007,7 @@ export class Channels {
                     }
                 : undefined,
             ws?.copyId,
+            project,
           )
           text = ws?.prompt ?? current.freshPrompt
         } else if (current.round > 1) text = current.freshPrompt
@@ -3028,11 +3118,12 @@ export class Channels {
     title: string,
     flow?: (FlowStepSettings & { permissionMode?: PermissionMode }) | null,
     copyId?: string,
+    projectId: string = member.projectId,
   ): Promise<string> {
     const copy = copyId ?? member.copyId
     const record = (await this.deps.call('engine:createSession', [
       {
-        projectId: member.projectId,
+        projectId,
         engine: member.engine,
         ...member.settings,
         ...flow,
@@ -3041,7 +3132,7 @@ export class Channels {
         rememberChoices: false,
       },
     ])) as SessionRecord
-    const shared = member.mode === 'shared' && flow === undefined
+    const shared = member.mode === 'shared' && flow === undefined && projectId === member.projectId
     // 侧栏里认得出来：会话标题用任务标题（共用会话用成员名）
     await this.deps
       .call('engine:renameSession', [record.id, shared ? member.name : title])
@@ -4135,7 +4226,7 @@ export class Channels {
       merge,
       overlap: (overlap ?? []).map(o => ({ path: o.path, steps: o.steps.map(id => this.stepNo(flow, id)) })),
       // 在主目录做、有两步以上等着它（之后会各自从主目录分出副本）
-      forks: !copy && flow.isolate !== false && forksAt(flow, step, this.projectOf),
+      forks: !copy && flow.isolate !== false && forksAt(flow, step, this.projectOf(c)),
     })
   }
 
@@ -4275,13 +4366,14 @@ export class Channels {
     const plan: CopyPlan | undefined = step.copy ? { kind: 'reuse', copy: step.copy } : run.copyPlan
     const copies = this.deps.copies
     if (!plan || !copies) return { prompt: prompt(null) }
+    const project = this.runProject(run, member)
     // 要用前面步骤的分支（从它分出去、合并它）：先替它把副本里没提交的提交上（它忘了提交也不丢）
     await this.commitCopies(
       m.flow,
       plan.kind === 'main' ? plan.merge : plan.kind === 'new' && plan.base ? [plan.base] : [],
     )
     if (plan.kind === 'main') {
-      if (plan.merge.length && (await copies.dirty(member.projectId))) throw new Error(this.dirtyError(member))
+      if (plan.merge.length && (await copies.dirty(project))) throw new Error(this.dirtyError(project))
       // 要合并两个以上分支：先看它们有没有改同样的文件，提示词里和流程卡上都提醒
       const changed = copies.changed
       const overlap =
@@ -4290,7 +4382,7 @@ export class Channels {
               await Promise.all(
                 plan.merge.map(async id => {
                   const branch = m.flow.steps.find(s => s.id === id)?.copy?.branch
-                  return { stepId: id, files: branch ? await changed(member.projectId, branch).catch(() => []) : [] }
+                  return { stepId: id, files: branch ? await changed(project, branch).catch(() => []) : [] }
                 }),
               ),
             )
@@ -4305,10 +4397,10 @@ export class Channels {
     if (plan.kind === 'new') {
       // 从主目录分出的副本基于当前提交：主目录里没提交的改动是你自己的（流程的改动都在副本里提交了），不带进副本、不停下，
       // 流程卡上提示一次
-      if (!plan.base && !m.flow.wip && (await copies.dirty(member.projectId, true).catch(() => false)))
-        this.updateFlow(run.channelId, run.flow!.messageId, f => ({ ...f, wip: this.projectPath(member) }))
+      if (!plan.base && !m.flow.wip && (await copies.dirty(project, true).catch(() => false)))
+        this.updateFlow(run.channelId, run.flow!.messageId, f => ({ ...f, wip: this.pathOfProject(project) }))
       // 不是 Git 仓库：在主目录做（同目录的冲突提醒照旧）
-      copy = await this.createCopy(member.projectId, { name: plan.name, branch: plan.branch, base: plan.base ?? '' })
+      copy = await this.createCopy(project, { name: plan.name, branch: plan.branch, base: plan.base ?? '' })
       if (!copy) return { prompt: prompt(null) }
     }
     const saved = { id: copy!.id, branch: copy!.branch, path: copy!.path }
@@ -4339,15 +4431,21 @@ export class Channels {
     if (task?.copy) return task.copyRemoved ? undefined : task.copy.id
     const copies = this.deps.copies
     if (!task || !copies || !(usesTaskCopies(member) || run.forceCopy)) return undefined
-    const main = copies.head ? await copies.head(member.projectId) : null
+    const project = this.runProject(run, member)
+    const main = copies.head ? await copies.head(project) : null
     const tag = task.id.replace(/[^a-zA-Z0-9]/g, '').slice(0, 6)
-    const copy = await this.createCopy(member.projectId, {
+    const copy = await this.createCopy(project, {
       name: `task-${tag}`,
       branch: `pixelsky/task-${tag}`,
       base: '',
     })
     if (!copy) return undefined
-    const saved: TaskCopy = { ...copy, baseCommit: main?.head ?? '', baseBranch: main?.branch ?? null }
+    const saved: TaskCopy = {
+      ...copy,
+      baseCommit: main?.head ?? '',
+      baseBranch: main?.branch ?? null,
+      ...(project !== member.projectId ? { projectId: project } : {}),
+    }
     this.patch(task.channelId, task.id, { copy: saved })
     return saved.id
   }
@@ -4403,13 +4501,14 @@ export class Channels {
         return
       }
       if (!copies.head || !copies.squashMerge) throw new Error('现在不能合并')
-      const main = await copies.head(member.projectId)
+      const project = copy.projectId ?? member.projectId
+      const main = await copies.head(project)
       if (!main) throw new Error('项目目录不是 Git 仓库')
       if (!main.branch) throw new Error('主目录是分离 HEAD，先切到一个分支再合并')
       if (copy.baseBranch && main.branch !== copy.baseBranch)
         throw new Error(`主目录现在在「${main.branch}」，切回「${copy.baseBranch}」再合并`)
       fresh()
-      const r = await copies.squashMerge(member.projectId, copy.branch, [task.title, body].filter(Boolean).join('\n\n'))
+      const r = await copies.squashMerge(project, copy.branch, [task.title, body].filter(Boolean).join('\n\n'))
       fresh()
       if (!r.ok) {
         if (r.failure.kind !== 'conflict') throw new Error(mergeFailure(r.failure))
@@ -4425,7 +4524,7 @@ export class Channels {
         this.deps.log?.('合并后删副本失败', e)
       })
       if (removed && copies.deleteBranch)
-        await copies.deleteBranch(member.projectId, copy.branch).catch(e => this.deps.log?.('合并后删分支失败', e))
+        await copies.deleteBranch(project, copy.branch).catch(e => this.deps.log?.('合并后删分支失败', e))
       this.patch(task.channelId, task.id, {
         land: { kind: 'merged', commit: r.commit, base: main.branch, at: this.now() },
         ...(removed ? { copyRemoved: true } : {}),
@@ -4525,7 +4624,7 @@ export class Channels {
           })
         continue
       }
-      const plan = copyPlan(flow, messageId, id, starting, this.projectOf)
+      const plan = copyPlan(flow, messageId, id, starting, this.projectOf(c))
       const taskId = this.flowTask(
         c,
         m,
@@ -4894,7 +4993,7 @@ export class Channels {
     const root = (
       step?.copy?.path ??
       this.store.task(run.taskId)?.copy?.path ??
-      (member && !member.copyId ? this.deps.projects().find(x => x.id === member.projectId)?.path : undefined)
+      (member && !member.copyId ? this.pathOfProject(this.runProject(run, member)) : undefined)
     )
       ?.replace(/\\/g, '/')
       .replace(/\/+$/, '')
@@ -5684,6 +5783,7 @@ export class Channels {
           auto,
           route,
           mention,
+          ...this.planWorkspace(c, planner.memberId),
         })
         const name = this.plannerTaskName(title, auto, mention)
         const attach = source?.attached ? [source.id] : undefined
@@ -5825,6 +5925,7 @@ export class Channels {
           auto: now.planner.auto,
           mention: now.planner.mention,
           ...(handover ? { handover } : {}),
+          ...this.planWorkspace(c, memberId),
         })
         const planner = { ...now.planner, memberId, taskId: null, settings }
         this.updateFlow(channelId, messageId, x => ({ ...x, status: 'planning', planner }))
@@ -5991,7 +6092,7 @@ export class Channels {
       return (
         !!other &&
         other.machineId === member.machineId &&
-        other.projectId === member.projectId &&
+        this.runProject(r, other) === this.runProject(run, member) &&
         where(r, other) === mine
       )
     })

@@ -215,19 +215,13 @@ export function AuthorLine({ member, at }: { member: ChannelMember | undefined; 
   )
 }
 
-/** 真人消息：纯文本，@成员 和 @全体 高亮；mine 时在强调色气泡里，换成气泡上的颜色 */
-function MentionText({ text, members, mine }: { text: string; members: readonly ChannelMember[]; mine?: boolean }) {
+/** 真人消息：纯文本，@成员 和 @全体 高亮 */
+function MentionText({ text, members }: { text: string; members: readonly ChannelMember[] }) {
   return (
-    <p className={cn('text-prose break-words whitespace-pre-wrap', mine ? 'text-accent-on' : 'text-fg-body')}>
+    <p className="text-prose break-words whitespace-pre-wrap text-fg-body">
       {splitMentions(text, members).map((segment, i) =>
         segment.memberId || segment.all ? (
-          <span
-            key={i}
-            className={cn(
-              'rounded px-0.5',
-              mine ? 'bg-accent-on/20 font-medium text-accent-on' : 'bg-accent-soft text-accent-fg',
-            )}
-          >
+          <span key={i} className="rounded bg-accent-soft px-0.5 text-accent-fg">
             {segment.text}
           </span>
         ) : (
@@ -574,15 +568,6 @@ export function MessageGroup({
       {items.map((m, i) => {
         const quoted = m.replyToId ? messagesById.get(m.replyToId) : undefined
         const first = i === 0
-        // 自己的纯文本消息用强调色气泡；Markdown 放强调色的浅底上，免得代码块、链接的颜色看不清
-        const strong = mine && m.format !== 'markdown'
-        // 全局选中色是 22% 的强调色，叠在强调色 / 强调色浅底的气泡上几乎看不出来，像是选不中：
-        // 强调色气泡反色（气泡上的字色当底），浅底气泡加深强调色
-        const selection = strong
-          ? 'selection:bg-accent-on selection:text-accent'
-          : mine
-            ? 'selection:bg-accent/40'
-            : undefined
         const body = m.proposal ? (
           <ProposalCard message={m} membersById={membersById} readOnly={proposalsReadOnly} />
         ) : m.memberChange ? (
@@ -591,20 +576,15 @@ export function MessageGroup({
           <div
             data-bubble
             className={cn(
-              'max-w-full min-w-0 rounded-2xl px-3 py-1.5',
-              mine ? (strong ? 'bg-accent' : 'bg-accent-soft') : 'bg-subtle',
+              // 自己的消息跟对话页的用户气泡一样用淡底色块，不再是强调色实底（和卡片、输入框同一层）
+              'max-w-full min-w-0 rounded-2xl bg-subtle px-3 py-1.5',
               first && (mine ? 'rounded-tr-md' : 'rounded-tl-md'),
-              selection,
             )}
           >
             {m.format === 'markdown' ? (
-              <MarkdownBubble
-                where={messageWorkspace(m, messagesById, membersById)}
-                text={m.text}
-                fade={mine ? 'from-accent-soft' : 'from-subtle'}
-              />
+              <MarkdownBubble where={messageWorkspace(m, messagesById, membersById)} text={m.text} fade="from-subtle" />
             ) : (
-              <MentionText text={m.text} members={channelMembers} mine={strong} />
+              <MentionText text={m.text} members={channelMembers} />
             )}
           </div>
         ) : null

@@ -26,7 +26,7 @@ import { taskActivity } from './taskActivity'
 import { durText, sumUsage, usageText } from './format'
 import { agentActivity, RECENT_STEPS } from '@/features/session/live/agentActivity'
 import { GateActions } from './GateActions'
-import { StartDialog } from './StartDialog'
+import { assignSteps, finalSteps } from './startPlan'
 import { scheduleToInput, type FlowPart } from './model'
 import { channelActions, useChannels } from './store'
 import { canWakeup, WakeupRules } from './WakeupParts'
@@ -770,12 +770,16 @@ function DraftEditor({
   // 切走频道时还没存的改动也存上
   useEffect(() => () => save.current(), [])
 
-  // 开始运行先弹「开工」选这次用哪些 AI；确认后按选好的分工和设置存一次再开始
-  const [starting, setStarting] = useState(false)
-  const start = async (final: FlowStepInput[]) => {
+  // 开始运行：按计划里的分工存一次再开始（标题空的步骤去掉；成员已不在频道里的步骤改派给频道里的 AI）
+  const start = async () => {
     pending.current = false
+    const ids = agents.flatMap(m => (m.kind === 'agent' ? [m.id] : []))
+    const final = finalSteps(assignSteps(steps, ids), p => ({
+      ...p.step.settings,
+      // 改派给了别的人：模型不沿用（可能是另一个引擎的）
+      ...(p.moved ? { model: undefined } : {}),
+    }))
     if (!(await run({ ...action(), steps: final }))) return
-    setStarting(false)
     await run({ type: 'start', messageId: message.id })
   }
   const agentOptions: SelectOption<string>[] = agents.map(a => ({ value: a.id, label: a.name }))
@@ -817,7 +821,7 @@ function DraftEditor({
       icon={Play}
       className="h-7 shrink-0 px-2.5"
       disabled={busy || steps.length === 0 || left > 0}
-      onClick={() => setStarting(true)}
+      onClick={() => void start()}
     >
       {left > 0 ? tr('channels.flow.startLeft', { n: left }) : tr('channels.flow.start')}
     </Button>
@@ -1089,16 +1093,6 @@ function DraftEditor({
         </div>
       )}
       {removing.dialog}
-      {starting && (
-        <StartDialog
-          steps={steps}
-          agents={agents}
-          membersById={membersById}
-          busy={busy}
-          onConfirm={final => void start(final)}
-          onCancel={() => setStarting(false)}
-        />
-      )}
     </>
   )
 }

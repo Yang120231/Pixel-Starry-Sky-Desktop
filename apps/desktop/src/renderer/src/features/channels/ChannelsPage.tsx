@@ -30,10 +30,12 @@ import { AgentDialog } from './ChannelDialogs'
 import { addableAgents } from './model'
 import { pinTarget, SLASH_IDS, type SlashId } from './slash'
 import { useAppMode } from '@/features/coding/mode'
+import { useTheme } from '@/features/appearance/ThemeProvider'
 
 const MEMBERS_WIDTH = 300
 /** 讨论串面板宽一些：放得下任务卡和输入框 */
 const THREAD_WIDTH = 380
+const PANEL_GAP = 8
 const NO_MESSAGES: never[] = []
 
 /** 在列表里点频道：关掉「需要你」再进频道 */
@@ -88,6 +90,9 @@ export function ChannelsPage({
   const [addingAgent, setAddingAgent] = useState(false)
   const toast = useToast()
   const appMode = useAppMode()
+  const { workbenchFrame } = useTheme()
+  // 两块独立（代码模式强制一条线）：右栏前面留 8 缝，槽位跟着多算 8（globals.css [data-channel-panel]）
+  const panelGap = workbenchFrame === 'block' && appMode !== 'code' ? PANEL_GAP : 0
   const channels = useChannels(s => s.channels)
   const members = useChannels(s => s.members)
   const messageMap = useChannels(s => s.messages)
@@ -266,7 +271,11 @@ export function ChannelsPage({
           <NeedsView />
         )
       ) : (
-        <section aria-label={`# ${channel.name}`} className="conversation-view flex min-w-[360px] flex-1 flex-col">
+        <section
+          aria-label={`# ${channel.name}`}
+          data-channel-panel=""
+          className="conversation-view flex min-w-[360px] flex-1 flex-col"
+        >
           <ChannelBar
             channel={host ?? channel}
             tab={host ? 'side' : tab}
@@ -391,7 +400,7 @@ export function ChannelsPage({
       )}
       <CollapsibleSlot
         open={!needsOpen && (membersShown || !!thread)}
-        width={thread ? THREAD_WIDTH : localDetails ? DETAILS_WIDTH : MEMBERS_WIDTH}
+        width={(thread ? THREAD_WIDTH : localDetails ? DETAILS_WIDTH : MEMBERS_WIDTH) + panelGap}
         side="right"
       >
         {thread ? (

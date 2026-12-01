@@ -162,6 +162,11 @@ export interface AgentConfig {
    */
   sameDir?: SameDirPolicy
   /**
+   * 在哪干活：没写是跟着频道（派活时在频道工作区的主目录开会话，频道没设工作区时用 projectId）；
+   * true 是一直在自己的项目里。绑了副本、从已有会话加入的、远程成员总是在自己的项目里
+   */
+  pinDir?: boolean
+  /**
    * 从已有的会话加入频道的成员（docs/ui/import-collab.md 第 5 项②）：sharedSessionId 是你自己开的那个会话，
    * 频道派来的活就在里面接着做；没写是频道自己建的成员
    */
@@ -203,6 +208,10 @@ export interface ChannelAgentLoad {
 /** 「每项活一个 Git 副本」是否生效：只在每项活新开会话、本机成员、没绑副本时（派活和「和谁共用目录」用同一个判断） */
 export const usesTaskCopies = (c: Pick<AgentConfig, 'copyPerTask' | 'mode' | 'machineId' | 'copyId'>): boolean =>
   c.copyPerTask === true && c.mode === 'per-task' && c.machineId === 'local' && !c.copyId
+
+/** 成员跟着频道换目录（派活时在频道工作区主目录开会话）：没固定、本机、没绑副本、不是从已有会话加入的 */
+export const followsChannel = (c: Pick<AgentConfig, 'pinDir' | 'machineId' | 'copyId' | 'bound'>): boolean =>
+  c.pinDir !== true && c.machineId === 'local' && !c.copyId && c.bound !== true
 
 /** 成员只用这些扩展（id 来自设置 › 扩展里像素星空管理的条目） */
 export interface AgentTools {
@@ -951,6 +960,8 @@ export interface ChannelRun {
 
 export interface TaskCopy {
   id: string
+  /** 副本从哪个项目分出来的（跟着频道的成员可能不是它自己的项目）；旧数据没有，按成员的项目算 */
+  projectId?: string
   branch: string
   path: string
   baseCommit: string

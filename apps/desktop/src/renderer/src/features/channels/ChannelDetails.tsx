@@ -27,7 +27,7 @@ import { useEngineState } from '@/features/engine'
 import { pickFolders } from '@/features/engine/store'
 import type { AgentMember, Channel, ChannelMember } from '@/data/types'
 import type { AgentConfig, ChannelFolder, ChannelNotify, ChannelRole } from '../../../../shared/types/channels'
-import { DEFAULT_LEAD_AUTO } from '../../../../shared/types/channels'
+import { DEFAULT_LEAD_AUTO, followsChannel } from '../../../../shared/types/channels'
 import { folderName, FOLDERS_MAX, samePath, workspaceText } from '../../../../shared/channels/workspace'
 import {
   DEFAULT_MAX_REJECTS,
@@ -63,7 +63,10 @@ function Block({
   section: DetailsSection | 'more'
 }) {
   return (
-    <section data-details-section={section} className="border-b-[6px] border-selected px-4 py-3 last:border-b-0">
+    <section
+      data-details-section={section}
+      className="mx-2 border-b border-[color-mix(in_srgb,var(--ink)_6%,transparent)] px-2 py-3 last:border-b-0"
+    >
       {title && (
         <div className="mb-1.5 flex h-6 items-center gap-1.5">
           <h3 className="text-list font-semibold text-fg">{title}</h3>
@@ -324,10 +327,18 @@ export function ChannelDetails({
     el.animate?.([{ backgroundColor: 'var(--accent-soft)' }, { backgroundColor: 'transparent' }], { duration: 900 })
   }, [section.n, section.section])
 
-  const dirOf = (m: AgentMember): string | null => engineProjects.find(p => p.id === m.config?.projectId)?.path ?? null
+  const ownDirOf = (m: AgentMember): string | null => engineProjects.find(p => p.id === m.config?.projectId)?.path ?? null
+  // 跟着频道的成员在主目录干活（主目录只读时还在自己的目录），和主进程 workDirOf 一样判断
+  const follows = (m: AgentMember): boolean => !!m.config && followsChannel(m.config)
+  const dirOf = (m: AgentMember): string | null => {
+    const main = folders[0]
+    return follows(m) && main && !main.readOnly ? main.path : ownDirOf(m)
+  }
   const folderOf = (m: AgentMember): string => {
     const dir = dirOf(m)
-    return dir ? folderName(dir) : (m.project ?? '')
+    const name = dir ? folderName(dir) : (m.project ?? '')
+    if (!name || !m.config || m.config.machineId !== 'local') return name
+    return `${name} · ${tr(follows(m) ? 'channels.detail.followDir' : 'channels.detail.pinnedDir')}`
   }
 
   const addFolders = async () => {
@@ -346,6 +357,7 @@ export function ChannelDetails({
     <aside
       aria-label={tr('channels.detail.title')}
       data-channel-details=""
+      data-channel-panel=""
       className="flex h-full flex-col border-l border-line-subtle"
       style={{ width: DETAILS_WIDTH }}
     >
