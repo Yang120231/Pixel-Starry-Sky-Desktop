@@ -47,6 +47,15 @@ describe('拆流程的提示词（docs/ui/channels-pipeline.md §12 第 2 条）
   })
 })
 
+describe('拟计划带工作区', () => {
+  it('频道设了文件夹：拟计划的提示词里有这一段；没设就不带', () => {
+    const base = { locale: 'zh-CN' as const, channel: 'ae2', request: '一键写样板', members: [] }
+    const workspace = '这个频道涉及的文件夹（活需要时去里面找；只读的只看不改）：\n- E:\\AE2（主目录）'
+    expect(flowPlanPrompt({ ...base, workspace })).toContain('E:\\AE2（主目录）')
+    expect(flowPlanPrompt(base)).not.toContain('涉及的文件夹')
+  })
+})
+
 // Codex 不把 MCP 工具直接列给模型：gpt-5 系列要 tool_search，gpt-6 系列在代码模式的 exec 里
 describe('频道工具怎么找', () => {
   it('出计划和交付的提示词都教了，中英文都有', () => {

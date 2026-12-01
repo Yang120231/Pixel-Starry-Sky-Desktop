@@ -827,6 +827,8 @@ export function AgentDialog({
   const [copyPerTask, setCopyPerTask] = useState(seed?.copyPerTask === true)
   // 同一目录有活在做时（docs/multica-learn.md §11.2）
   const [sameDir, setSameDir] = useState<SameDirPolicy>(seed?.sameDir ?? 'queue')
+  // 在哪干活：跟着频道的主目录，或固定在选的目录
+  const [pinDir, setPinDir] = useState(seed?.pinDir === true)
   const [model, setModel] = useState<string>(seed?.settings.model ?? '')
   const [source, setSource] = useState<SourceKey>(sourceKeyOf(seed?.settings))
   // 平台线路：记的是用户选的那条，实际用哪条按模型对齐（resolveRoute）
@@ -1054,6 +1056,7 @@ export function AgentDialog({
           ? { copyPerTask: true }
           : {}),
         ...(sameDir !== 'queue' ? { sameDir } : {}),
+        ...(pinDir ? { pinDir: true } : {}),
       })
       // 存好设置再改由谁接：换成别的引擎的不再由执行机接
       const wantRunner = runnerChoice && runnerEngine && !!runner
@@ -1479,6 +1482,25 @@ export function AgentDialog({
                           label: tr(`channels.agent.sameDir.${v}`),
                         }))}
                         onChange={v => setSameDir(v as SameDirPolicy)}
+                        className="h-8 w-auto"
+                        fitContent
+                      />
+                    </div>
+                  )}
+                  {!copyId && machineOf(projectId) === 'local' && !seed?.bound && (
+                    <div className="flex items-center gap-3">
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className="text-list text-fg">{tr('channels.agent.workDir')}</span>
+                        <span className="text-meta text-fg-muted">{tr('channels.agent.workDirHint')}</span>
+                      </span>
+                      <Select
+                        label={tr('channels.agent.workDir')}
+                        value={pinDir ? 'pin' : 'follow'}
+                        options={(['follow', 'pin'] as const).map(v => ({
+                          value: v,
+                          label: tr(`channels.agent.workDir.${v}`),
+                        }))}
+                        onChange={v => setPinDir(v === 'pin')}
                         className="h-8 w-auto"
                         fitContent
                       />

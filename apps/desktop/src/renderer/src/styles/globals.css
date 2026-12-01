@@ -585,9 +585,34 @@
 :root[data-workbench-frame='block'] [data-sidebar-column] > aside {
   background: transparent;
 }
-/* 铺满主区的页面（看板、频道）没有面板，照旧用侧栏底色 */
-:root[data-workbench-frame='block'] :is([data-task-board], [data-channels-page]) {
+/* 铺满主区的看板没有面板，照旧用侧栏底色 */
+:root[data-workbench-frame='block'] [data-task-board] {
   background: var(--bg-sidebar);
+}
+/* 频道页跟对话页一样（§16）：页面本身透明露出外框色当缝，频道列表、消息区、右边的详情 / 成员 / 讨论串各是一张主区底色的圆角面板。
+   频道页不在 .workbench-content 里，照它留左、右、下各 8；右栏前面那 8 缝由 ChannelsPage 把槽位多算 8 */
+:root[data-workbench-frame='block'] [data-channels-page] {
+  padding: 0 8px 8px;
+}
+:root[data-workbench-frame='block'] [data-channel-panel] {
+  position: relative;
+  overflow: hidden;
+  border-width: 0;
+  border-radius: 12px;
+  background: var(--bg-workbench);
+}
+:root[data-workbench-frame='block'] [data-channel-panel]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--frame-ring);
+  pointer-events: none;
+}
+:root[data-workbench-frame='block'] [data-channels-page] > [data-channel-panel] + [data-channel-panel],
+:root[data-workbench-frame='block'] [data-channels-page] > .collapsible-slot [data-channel-panel] {
+  margin-left: 8px;
 }
 /* 左右各 8：左边隔开侧栏，右边贴窗口 */
 :root[data-workbench-frame='block'] .workbench-content {

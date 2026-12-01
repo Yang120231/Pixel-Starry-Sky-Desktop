@@ -1760,3 +1760,48 @@ describe('协作频道：频道里云端生图（docs/ui/channel-image-gen.md §
     ).toEqual(['pic'])
   })
 })
+
+describe('协作频道：成员跟着频道换目录', () => {
+  const folders = [{ path: 'E:/AE2' }]
+  const created = () => engine.calls.filter(x => x.channel === 'engine:createSession').map(x => x.args[0])
+
+  it('跟着频道：在频道主目录开会话，主目录没登记过就先登记', async () => {
+    const added: string[] = []
+    const c = await open({
+      addProject: async path => {
+        added.push(path)
+        projects.push({ id: 'p-ae2', name: 'AE2', path } as ProjectRecord)
+        return 'p-ae2'
+      },
+    })
+    try {
+      const memberId = await c.saveMember(null, agent('前端助手'))
+      const channelId = await c.create({ name: 'ae2', topic: '', memberIds: [memberId], folders })
+      await c.post(channelId, { text: '@前端助手 改样板', clientId: 'x1' })
+      await settle()
+      expect(added).toEqual(['E:/AE2'])
+      expect(created()).toMatchObject([{ projectId: 'p-ae2' }])
+      expect(engine.sends()[0].text).toContain('E:/AE2（主目录；你在这里干活）')
+    } finally {
+      projects.splice(2)
+    }
+  })
+
+  it('固定在自己的项目、主目录只读、登记不了：都在成员自己的项目里开', async () => {
+    const c = await open({ addProject: async () => Promise.reject(new Error('目录不存在')) })
+    const pinned = await c.saveMember(null, agent('固定', { pinDir: true }))
+    const free = await c.saveMember(null, agent('跟随'))
+    const a = await c.create({ name: 'a', topic: '', memberIds: [pinned], folders })
+    const b = await c.create({ name: 'b', topic: '', memberIds: [free], folders: [{ path: 'E:/AE2', readOnly: true }] })
+    const d = await c.create({ name: 'd', topic: '', memberIds: [free], folders })
+    await c.post(a, { text: '@固定 改', clientId: 'x1' })
+    await settle()
+    await c.post(b, { text: '@跟随 改', clientId: 'x2' })
+    await settle()
+    complete(c, 's2', engine.sends()[1].clientMessageId, '好了')
+    await settle()
+    await c.post(d, { text: '@跟随 再改', clientId: 'x3' })
+    await settle()
+    expect(created().map(x => (x as { projectId: string }).projectId)).toEqual(['p1', 'p1', 'p1'])
+  })
+})

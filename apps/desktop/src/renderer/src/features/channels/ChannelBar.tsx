@@ -379,10 +379,7 @@ export function ChannelBar({
   const hint = tr(shared ? 'unify.aud.teamBody' : 'unify.aud.meBody')
   const others = addableAgents(channel, allMembers ?? [])
   return (
-    <div
-      data-channel-bar=""
-      className="flex h-12 shrink-0 items-center gap-3 border-b border-line bg-surface pr-3 pl-5"
-    >
+    <div data-channel-bar="" className="flex h-12 shrink-0 items-center gap-3 border-b border-line pr-3 pl-5">
       {actions.length > 0 ? (
         <button
           type="button"

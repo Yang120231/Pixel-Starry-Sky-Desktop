@@ -47,6 +47,8 @@ export interface TaskRun {
   queuedAt: number
   round: number
   sessionId: string | null
+  /** 在哪个项目里干活（跟着频道的成员是频道主目录，开会话时定下）；还没开会话、旧数据没有 */
+  projectId?: string
   /** 这一轮发给会话的消息 id：`ch-<任务 id>-<轮次>` */
   clientMessageId: string | null
   /** 接着原会话时发的内容 */

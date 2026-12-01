@@ -192,17 +192,18 @@ export function buildTimeline(
         // 流程卡已经在时间线上：计划旁边那段说明也只收进「原始回复」，不再整段贴出来（卡上都有）
         if (!stripped.text || row) continue
         m = { ...m, text: stripped.text }
-      } else if (
-        row &&
-        row.message.flow?.status === 'draft' &&
-        !row.message.flow.questions?.some(q => !q.answer) &&
-        (m.text.trim().length <= CLOSING_MAX || (rows[rows.length - 1] === row && !row.raw?.length))
-      ) {
-        // 交回计划后的收尾（「流程已拆好并提交……」，或把计划再复述一遍）：和卡上说的是一件事，并进卡里；
-        // 短的写成总述下面一行；长的（交回后紧跟着的第一条回复）只收进原始回复。之后再来的长回复（真在回答你）照常显示
-        ;(row.raw ??= []).push(m.text)
-        if (m.text.trim().length <= CLOSING_MAX) row.note = m.text
-        continue
+      } else if (row) {
+        const status = row.message.flow?.status
+        const asking = !!row.message.flow?.questions?.some(q => !q.answer)
+        const short = m.text.trim().length <= CLOSING_MAX
+        // 紧跟在流程卡后面的第一条回复：把卡上的问题或计划再说一遍（答没答完、开没开工都一样），只收进原始回复；
+        // 交回计划后短的收尾（「流程已拆好并提交……」）也并进卡里，写成总述下面一行。
+        // 之后再来的长回复（真在回答你）照常显示
+        if ((rows[rows.length - 1] === row && !row.raw?.length) || (short && status !== 'planning' && !asking)) {
+          ;(row.raw ??= []).push(m.text)
+          if (short && !asking) row.note = m.text
+          continue
+        }
       }
     }
     // 牵头成员直接回答了、没拆出步骤的流程（docs/ui/channels-pipeline.md §8.3）：回答在任务卡下面，流程卡不显示；
