@@ -84,6 +84,9 @@ const DOCK_FLOW: Record<AnnotationDock, string> = {
   top: 'flex-col-reverse',
 }
 
+/** 用户点了关闭之后这么久之内页面清空，才算用户关的（要等主进程回来） */
+const USER_CLOSE_MS = 2000
+
 export function BrowserTab({
   requested,
   onHandled,
@@ -174,6 +177,20 @@ function BrowserBody({
       const browser = window.pixelsky!.projectBrowser
       setState(await (same ? browser.select(target, same.id) : browser.navigate(target, null, url)))
     })
+  // 关掉最后一个网页：回到起始页，地址栏自动聚焦，可以直接打字（docs/ui/browser-v2.md §12）。
+  // 只认用户刚在这里关的：页面也会被外面关掉（AI 的浏览器工具、别的窗口），那时不抢输入框的焦点
+  const pageCount = state?.pages.length ?? 0
+  const hadPages = useRef(pageCount > 0)
+  const userClosedAt = useRef(0)
+  useEffect(() => {
+    if (hadPages.current && pageCount === 0 && Date.now() - userClosedAt.current < USER_CLOSE_MS)
+      addressRef.current?.focus({ preventScroll: true })
+    hadPages.current = pageCount > 0
+  }, [pageCount])
+  const closePage = (id?: string): void => {
+    userClosedAt.current = Date.now()
+    void action('close', id)
+  }
   const openPort = (n: number | null) => {
     if (n) void openUrl(portUrl(n)).then(ok => ok && setPort(''))
   }
@@ -601,7 +618,7 @@ function BrowserBody({
       addressRef.current?.select()
     } else if (key === 'newPage') newPage()
     else if (!page) return false
-    else if (key === 'closePage') void action('close')
+    else if (key === 'closePage') closePage()
     else if (key === 'find') return openFind()
     else if (key === 'zoomIn' || key === 'zoomOut' || key === 'zoomReset')
       void zoom(key === 'zoomIn' ? 'in' : key === 'zoomOut' ? 'out' : 'reset')
@@ -690,7 +707,7 @@ function BrowserBody({
           busy={busy}
           canAddPage={canAddPage}
           onSelect={id => void select(id)}
-          onClose={id => void action('close', id)}
+          onClose={id => closePage(id)}
           onNewPage={newPage}
           onReload={id => void action('reload', id)}
           onDuplicate={p => void duplicate(p)}
@@ -712,6 +729,7 @@ function BrowserBody({
         onAction={kind => void action(kind)}
         onTogglePick={() => void togglePick()}
         onNewPage={newPage}
+        onClosePage={() => closePage()}
         onOpenExternal={openExternal}
         issueCount={issueCount(page, consolePrefs.warnings)}
         consoleOpen={consoleOpen}
@@ -831,18 +849,21 @@ function BrowserBody({
                       </Button>
                     </form>
                     {found.length > 0 && (
-                      <div className="text-left text-fg-faint">
+                      <div data-browser-ports className="text-left text-fg-faint">
                         {tr('portTip.found')}
-                        <div className="mt-1 flex flex-wrap gap-1">
+                        <div className="mt-1 flex flex-col">
                           {found.map(f => (
                             <button
                               key={f.port}
                               type="button"
                               disabled={busy}
+                              title={f.command}
                               onClick={() => openPort(f.port)}
-                              className="rounded-sm bg-subtle px-1.5 font-mono text-fg-secondary hover:bg-hover"
+                              className="flex min-w-0 items-center gap-1.5 rounded-sm px-1 py-0.5 text-fg-secondary hover:bg-hover"
                             >
-                              :{f.port}
+                              <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-online" />
+                              <span className="min-w-0 truncate">{f.command || `:${f.port}`}</span>
+                              <span className="ml-auto shrink-0 font-mono text-fg-faint">localhost:{f.port}</span>
                             </button>
                           ))}
                         </div>

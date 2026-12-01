@@ -25,6 +25,7 @@ import {
   Square,
   SquareTerminal,
   Trash2,
+  X,
   Zap,
   ZoomIn,
   type LucideIcon,
@@ -60,6 +61,8 @@ export interface BrowserToolbarProps {
   onAction: (kind: 'back' | 'forward' | 'reload' | 'hardReload' | 'stop') => void
   onTogglePick: () => void
   onNewPage: () => void
+  /** 关掉当前网页（只剩一个时标签行不出，× 在工具栏上；也在 ⋯ 菜单里） */
+  onClosePage: () => void
   onOpenExternal: () => void
   // ---- 第二批（docs/ui/browser-v2.md §3.2）----
   /** 工具栏「⚠」上的数（错误 + 失败请求，开了显示警告再加警告） */
@@ -214,6 +217,18 @@ export function BrowserToolbar(props: BrowserToolbarProps) {
       disabled: !page || props.demo,
       run: props.onOpenExternal,
     },
+    ...(page
+      ? [
+          {
+            label: tr('projectTools.closePage'),
+            icon: X,
+            hint: 'Ctrl+W',
+            separator: true,
+            disabled: busy,
+            run: props.onClosePage,
+          } satisfies MenuAction,
+        ]
+      : []),
   ]
   return (
     <div data-browser-toolbar className="relative flex shrink-0 items-center gap-1">
@@ -333,6 +348,17 @@ export function BrowserToolbar(props: BrowserToolbarProps) {
               title={`${tr('projectTools.newPage')} (Ctrl+T)`}
               disabled={busy || !props.canAddPage}
               onClick={props.onNewPage}
+            />
+          )}
+          {/* 有标签行时 × 在各自的标签上，这里不重复 */}
+          {page && !props.tabs && (
+            <IconButton
+              icon={X}
+              data-browser-close-page=""
+              label={tr('projectTools.closePage')}
+              title={`${tr('projectTools.closePage')} (Ctrl+W)`}
+              disabled={busy}
+              onClick={props.onClosePage}
             />
           )}
         </>
