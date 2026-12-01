@@ -37,12 +37,13 @@ describe('withoutCode', () => {
 })
 
 describe('拆流程的提示词（docs/ui/channels-pipeline.md §12 第 2 条）', () => {
-  it('跨层的活先定接口，同时做的步骤不改同一批文件', () => {
+  it('选模板填空，不写 steps、不加汇总；并行的修改不改同一批文件', () => {
     const input = { channel: 'web', request: '加导出', members: [{ name: '画师', role: '' }] }
     const zh = flowPlanPrompt({ ...input, locale: 'zh-CN' })
-    expect(zh).toContain('先安排一步定共用的接口和类型')
-    expect(zh).toContain('同时做的步骤不要改同一批文件')
-    expect(flowPlanPrompt({ ...input, locale: 'en-US' })).toContain('should not change the same files')
+    expect(zh).toContain('选一个模板、填空')
+    expect(zh).toContain('不要加汇总步骤')
+    expect(zh).toContain('不要让两项改同一批文件')
+    expect(flowPlanPrompt({ ...input, locale: 'en-US' })).toContain('must not touch the same files')
   })
 })
 

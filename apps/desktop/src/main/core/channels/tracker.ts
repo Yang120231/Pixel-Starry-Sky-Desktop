@@ -10,6 +10,8 @@ import type {
   ChannelWait,
   ChannelWakeupTag,
   FlowBrief,
+  FlowTemplate,
+  FlowTemplateFill,
   FlowResult,
   FlowStep,
 } from '../../../shared/types/channels'
@@ -100,6 +102,9 @@ export interface TaskRun {
     questions?: { q: string; options: string[] }[]
     /** 拟计划的成员起的短标题 */
     title?: string
+    /** 按模板拆的：模板和填的空 */
+    template?: FlowTemplate
+    fill?: FlowTemplateFill
   }
   /** 问了别的成员、还在等回答 */
   ask?: { to: string; question: string; at: number }

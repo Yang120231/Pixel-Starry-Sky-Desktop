@@ -19,6 +19,7 @@ import {
   type Item,
   type MessageInput,
   type OpenedSession,
+  type EngineEvent,
   type EngineId,
   type PermissionMode,
   type ProjectRecord,
@@ -69,6 +70,7 @@ import type {
   FlowResult,
   FlowSchedule,
   FlowStep,
+  FlowTemplate,
   FlowStepSettings,
   TeamRole,
   ChannelWakeup,
@@ -112,7 +114,9 @@ import {
 } from '../../../shared/types/channels'
 import { countsUnread, threadMessages, threadRootOf } from '../../../shared/channels/threads'
 import { cleanAvatar } from '../../../shared/channels/avatar'
+import { removeFlowStep, removePlan } from '../../../shared/channels/flowEdit'
 import { checkProblems, fixRequest, type CheckRun } from '../../../shared/types/checks'
+import { FLOW_TEMPLATES, reviewSkippable } from '../../../shared/channels/flowTemplate'
 import {
   ACCEPTANCE_MAX,
   type GitFailure,
@@ -225,6 +229,7 @@ import {
   limitHit,
   openRequired,
   planSteps,
+  planTemplate,
   SCHEDULE_MAX,
   scheduleDue,
   startable,
@@ -4063,7 +4068,13 @@ export class Channels {
     const locale = this.deps.locale()
     const status = STEP_STATUS[locale === 'en-US' ? 'en' : 'zh']
     const delivered = flow.steps.filter(s => s.status === 'delivered' && s.id !== step.id && s.id !== step.target)
-    const inputs = step.kind === 'summary' ? delivered : delivered.filter(s => step.deps.includes(s.id))
+    // 修改步骤：调研和改动说明都给它（调研交的「文件:行号」就是它的阅读清单）
+    const inputs =
+      step.kind === 'summary'
+        ? delivered
+        : step.role === 'change'
+          ? delivered.filter(s => step.deps.includes(s.id) || s.role === 'research' || s.role === 'brief')
+          : delivered.filter(s => step.deps.includes(s.id))
     const target = step.target ? flow.steps.find(s => s.id === step.target) : undefined
     return flowStepPrompt({
       locale,
@@ -4080,7 +4091,13 @@ export class Channels {
         status: status[s.id === step.id ? 'running' : s.status],
         self: s.id === step.id,
       })),
-      step: { no: this.stepNo(flow, step.id), title: step.title, kind: step.kind },
+      step: {
+        no: this.stepNo(flow, step.id),
+        title: step.title,
+        kind: step.kind,
+        role: step.role ?? null,
+        goal: step.goal ?? null,
+      },
       inputs: inputs.map(s => this.flowInput(flow, s)),
       target: target ? this.flowInput(flow, target) : null,
       peers: [...new Set(flow.steps.map(s => s.memberId))].filter(id => id !== step.memberId).map(this.nameOf),
@@ -4411,6 +4428,26 @@ export class Channels {
       await copies.remove(id).catch(e => this.deps.log?.('删除流程的副本失败', e))
   }
 
+  /** 可选的审查要不要叫 AI：看被审那一步的改动行数、改了哪些文件、产出检查的结果 */
+  private reviewSkip(flow: ChannelFlow, review: FlowStep): boolean | 'wait' {
+    const target = flow.steps.find(s => s.id === review.target)
+    const task = target?.taskId ? this.store.task(target.taskId) : null
+    if (!target || !task) return false
+    const checks = task.checks
+    return reviewSkippable({
+      diff: task.diff ?? null,
+      files: target.result?.files ?? [],
+      checks: !checks
+        ? 'none'
+        : checks.status === 'running'
+          ? 'running'
+          : (() => {
+              const p = checkProblems(checks)
+              return p.failed.length || p.findings.length || p.pages.length ? 'fail' : 'pass'
+            })(),
+    })
+  }
+
   /** 开始能开始的步骤；全部交付了就结束 */
   private advance(channelId: string, messageId: string): void {
     const c = this.store.channels.get(channelId)
@@ -4432,6 +4469,21 @@ export class Channels {
         this.updateFlow(channelId, messageId, f => withStep(f, id, { status: 'failed' }))
         this.pauseFlow(channelId, messageId, 'failed', id)
         continue
+      }
+      // 可选的审查（模板拆的）：检查通过、改动小就由软件跳过，不叫 AI；检查还在跑就等它跑完（check() 跑完会再来一次）
+      if (step.kind === 'review' && step.optional && !step.taskId) {
+        const skip = this.reviewSkip(flow, step)
+        if (skip === 'wait') continue
+        if (skip) {
+          this.updateFlow(channelId, messageId, f =>
+            withStep(f, id, {
+              status: 'delivered',
+              skipped: true,
+              result: { summary: '检查通过、改动小，软件跳过了审查', files: [], verdict: 'pass', issues: [] },
+            }),
+          )
+          return this.advance(channelId, messageId)
+        }
       }
       if (step.taskId) {
         // 打回后改完了：审查这一步在原来的卡上再审一次
@@ -4512,6 +4564,7 @@ export class Channels {
           status: more ? 'planning' : 'draft',
           ...(questions?.length ? { questions } : {}),
           ...(steps ? { steps, rev: (f.rev ?? 0) + 1 } : {}),
+          ...(steps ? { template: done?.template ?? null, fill: done?.fill ?? null } : {}),
           ...(steps && brief ? { brief: attributeBrief(brief, f.brief, SELF_ID, f.planner?.memberId) } : {}),
         }))
       }
@@ -4748,8 +4801,8 @@ export class Channels {
     c: StoredChannel,
     flow: ChannelFlow,
     args: Record<string, unknown>,
-  ): Pick<NonNullable<TaskRun['done']>, 'questions' | 'steps' | 'brief' | 'title'> {
-    const out: Pick<NonNullable<TaskRun['done']>, 'questions' | 'steps' | 'brief' | 'title'> = {}
+  ): Pick<NonNullable<TaskRun['done']>, 'questions' | 'steps' | 'brief' | 'title' | 'template' | 'fill'> {
+    const out: Pick<NonNullable<TaskRun['done']>, 'questions' | 'steps' | 'brief' | 'title' | 'template' | 'fill'> = {}
     const title = typeof args.title === 'string' ? args.title.replace(/\s+/g, ' ').trim().slice(0, FLOW_TITLE_MAX) : ''
     if (title) out.title = title
     const questions = cleanQuestions(args.questions)
@@ -4762,10 +4815,16 @@ export class Channels {
     }
     const byName = (name: string): string | null =>
       c.memberIds.map(id => this.member(id)).find(m => m && m.name.toLowerCase() === name.toLowerCase())?.id ?? null
-    const steps = planSteps(args.steps, byName)
+    // 按模板填的空：软件展开成步骤；没写模板的照旧读 steps
+    const planned = flow.planner ? planTemplate(args, byName, flow.planner.memberId) : null
+    const steps = planned?.steps ?? planSteps(args.steps, byName)
     const problem = draftProblem(steps, this.flowMemberCheck(c))
     if (problem) throw new Error(`${problem}。改好再调用 task_done`)
     out.steps = steps
+    if (planned) {
+      out.template = planned.template
+      out.fill = planned.fill
+    }
     const brief = cleanBrief(args.brief, SELF_ID)
     if (brief) out.brief = brief
     return out
@@ -4779,7 +4838,7 @@ export class Channels {
     const reply = run.reply?.trim()
     if (!reply) return null
     for (const args of jsonObjects(reply)) {
-      if (args.steps === undefined && args.questions === undefined) continue
+      if (args.steps === undefined && args.questions === undefined && args.template === undefined) continue
       const c = this.store.channels.get(run.channelId)
       if (!c) return null
       try {
@@ -5617,6 +5676,9 @@ export class Channels {
           ...(limits ? { limits } : {}),
           ...(a.isolate === undefined ? {} : { isolate: a.isolate !== false }),
           ...(a.brief === undefined ? {} : { brief: cleanBrief(a.brief, SELF_ID) }),
+          ...(FLOW_TEMPLATES.includes(a.template as FlowTemplate) && x.fill
+            ? { template: a.template as FlowTemplate }
+            : {}),
         }))
         break
       }
@@ -5782,6 +5844,20 @@ export class Channels {
           })
         }
         await this.threadNote(c.id, step.taskId, SELF_ID, text)
+        break
+      }
+      case 'removeStep': {
+        // 开工后删一步：只能删还没开始的（没派出卡）；审它的一起删，依赖它的改接它的上游
+        if (f.status !== 'running' && f.status !== 'paused') throw new Error('草稿在卡片上直接删；流程结束了不能再删')
+        const step = f.steps.find(s => s.id === a.stepId)
+        if (!step) throw new Error('这一步不存在')
+        const plan = removePlan(f.steps, step.id)
+        const gone = f.steps.filter(s => plan.removed.includes(s.id))
+        if (gone.some(s => s.status !== 'pending' || s.taskId)) throw new Error('这一步已经开始了，不能删')
+        if (gone.length >= f.steps.length) throw new Error('至少要留一步')
+        this.updateFlow(channelId, messageId, x => ({ ...x, steps: removeFlowStep(x.steps, step.id) }))
+        // 删掉的可能是别人在等的最后一个上游：能开始的现在开始；全交付了就结束
+        if (f.status === 'running') this.advance(channelId, messageId)
         break
       }
       case 'pause':
@@ -6093,6 +6169,8 @@ export class Channels {
     if (!task || task.checks?.id !== pending.id) return
     this.patch(run.channelId, run.taskId, { checks: result })
     this.changed()
+    // 流程里在等这次检查结果决定要不要审查的
+    if (run.flow?.stepId) this.advance(run.channelId, run.flow.messageId)
   }
 
   // -------------------------------------------------------------------------
@@ -6763,6 +6841,7 @@ export class Channels {
 
   hostEvent(event: HostEvent): void {
     if (event.kind === 'session') {
+      if (this.adoptManualTurn(event.sessionId, event.event)) return
       for (const run of [...this.store.runs.values()])
         if (run.phase === 'sent' && run.sessionId === event.sessionId) {
           this.seen.set(run.taskId, this.now())
@@ -6809,6 +6888,79 @@ export class Channels {
     } else if (event.kind === 'sessions') this.sessionsChanged(event.sessions)
     else if (event.kind === 'projects') this.changed()
     else if (event.kind === 'usage_recorded') this.usageChanged()
+  }
+
+  /**
+   * 流程里失败 / 停下的一步，你在它的会话窗口里自己接着说了（「继续」、改个说法）：这一轮算回这一步。
+   * 不接管的话这一轮没人跟踪，成员做完调 task_done 也会被拒（「这一轮已经结束」），流程一直停在失败
+   */
+  private adoptManualTurn(sessionId: string, ev: EngineEvent): boolean {
+    if (ev.type !== 'item_completed' || ev.item.kind !== 'user' || isChannelSent(ev.item.id)) return false
+    const runs = [...this.store.runs.values()]
+    // 这个会话还有频道在跟踪的一轮：那是你在它做的时候插话，照常算这一轮的
+    if (runs.some(r => r.sessionId === sessionId && r.phase !== 'ended')) return false
+    const run = runs.find(r => r.sessionId === sessionId && !r.team && r.phase === 'ended' && r.flow?.stepId)
+    if (!run?.flow) return false
+    const { messageId, stepId } = run.flow
+    const flow = this.flowMessage(run.channelId, messageId)?.flow
+    const step = flow?.steps.find(s => s.id === stepId)
+    const task = this.store.task(run.taskId)
+    if (!flow || !step || !task || step.taskId !== run.taskId) return false
+    if (
+      (flow.status !== 'running' && flow.status !== 'paused') ||
+      (step.status !== 'failed' && step.status !== 'stopped')
+    )
+      return false
+    const round = (task.round ?? 1) + 1
+    const next: TaskRun = {
+      ...run,
+      phase: 'sent',
+      queuedAt: this.now(),
+      round,
+      // 你发的这条当这一轮的开头：后面的事件、轮次结束都按它认
+      clientMessageId: ev.item.id,
+      started: false,
+      turnId: null,
+      requests: [],
+      diff: {},
+      files: {},
+      images: [],
+      reply: null,
+      progress: null,
+      activity: null,
+      followUps: [],
+      notice: null,
+      failing: undefined,
+      done: undefined,
+      ask: undefined,
+      answer: undefined,
+      answering: undefined,
+      reminded: false,
+    }
+    this.store.runs.set(run.taskId, next)
+    this.stepRetried(next)
+    // 流程是因为这一步失败停下的：接着跑（别的原因停的，比如你点了暂停、到了护栏上限，照旧停着）
+    this.updateFlow(run.channelId, messageId, f =>
+      f.status === 'paused' &&
+      f.paused?.stepId === stepId &&
+      (f.paused.reason === 'failed' || f.paused.reason === 'dirty')
+        ? { ...f, status: 'running', paused: null }
+        : f,
+    )
+    this.patch(run.channelId, run.taskId, {
+      round,
+      error: null,
+      reason: null,
+      note: null,
+      request: null,
+      endedAt: null,
+      decision: null,
+      checks: null,
+    })
+    this.saveRuns()
+    this.apply(next, trackEvent(next, ev, this.now()))
+    this.changed()
+    return true
   }
 
   /** 会话被删了：进行中的活算失败（只看连着的机器，断开的机器会话列表不可信） */

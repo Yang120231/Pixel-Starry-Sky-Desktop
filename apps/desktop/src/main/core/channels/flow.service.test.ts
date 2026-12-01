@@ -342,6 +342,55 @@ describe('流程调度', () => {
     expect(flowOf(c, ch).status).toBe('stopped')
   })
 
+  it('按模板拟计划：软件展开步骤；改动小、检查通过时可选的审查由软件跳过', async () => {
+    const { c, a, b, r, ch } = await setup({
+      runChecks: async () => ({
+        id: 'k1',
+        at: 0,
+        status: 'done',
+        items: [
+          { kind: 'command', label: 'typecheck', command: 'tsc', status: 'pass', exitCode: 0, ms: 1, output: '' },
+        ],
+      }),
+    })
+    const { messageId } = await c.flowAction(ch, {
+      type: 'create',
+      title: '按钮',
+      planner: { memberId: a, request: '加一个按钮' },
+    })
+    await settle()
+    const plan = tasks(c, ch)[0].sessionId!
+    c.toolDone(plan, {
+      summary: '拆好了',
+      template: 'std',
+      research: [{ title: '找入口', goal: '按钮放哪' }],
+      changes: [{ title: '加按钮', goal: '页面上多一个按钮', member: '程序员' }],
+      review: '审查员',
+    })
+    await endTurn(c, plan, '拆好了')
+    const f = flowOf(c, ch)
+    expect(f).toMatchObject({ status: 'draft', template: 'std' })
+    expect(f.steps.map(x => [x.role ?? x.kind, x.memberId, x.deps])).toEqual([
+      ['research', a, []],
+      ['change', b, ['s1']],
+      ['review', r, ['s2']],
+    ])
+    await c.flowAction(ch, { type: 'start', messageId })
+    await settle()
+    const s1 = sessionOf(c, ch, 's1')
+    expect(lastTo(s1).text).toContain('只调研')
+    c.toolDone(s1, { summary: '放在顶栏', files: ['src/Bar.tsx:10-20'] })
+    await endTurn(c, s1, '好了')
+    const s2 = sessionOf(c, ch, 's2')
+    expect(lastTo(s2).text).toContain('放在顶栏')
+    c.toolDone(s2, { summary: '加好了' })
+    await endTurn(c, s2, '好了')
+    await settle()
+    // 这一轮没记到改动：不用审，软件直接跳过，流程结束
+    expect(stepOf(c, ch, 's3')).toMatchObject({ status: 'delivered', skipped: true })
+    expect(flowOf(c, ch).status).toBe('done')
+  })
+
   it('频道把打回上限设成 1：打回一次照常发回，第二次停下；改设置不影响已经建好的流程', async () => {
     const { c, a, r, ch } = await setup()
     const steps = [
@@ -427,6 +476,59 @@ describe('流程调度', () => {
       steps: [{ id: 's1', title: '', memberId: a, deps: [], kind: 'work' }],
     })
     await expect(c.flowAction(ch, { type: 'start', messageId })).rejects.toThrow('还没写要做什么')
+  })
+})
+
+describe('开工后删一步', () => {
+  it('删还没开始的中间一步：下游改接它的上游，审它的一起删；上游交付后下游照常开始', async () => {
+    const { c, a, b, ch } = await setup()
+    const { messageId } = await c.flowAction(ch, {
+      type: 'create',
+      title: '删一步',
+      steps: [
+        { id: 's1', title: '画贴图', memberId: a, deps: [], kind: 'work' },
+        { id: 's2', title: '写代码', memberId: b, deps: ['s1'], kind: 'work' },
+        { id: 's3', title: '审代码', memberId: a, deps: ['s2'], kind: 'review', target: 's2' },
+        { id: 's4', title: '写文档', memberId: b, deps: ['s3'], kind: 'work' },
+      ],
+    })
+    await c.flowAction(ch, { type: 'start', messageId })
+    await settle()
+    // 已经开始的不能删
+    await expect(c.flowAction(ch, { type: 'removeStep', messageId, stepId: 's1' })).rejects.toThrow('已经开始了')
+    await c.flowAction(ch, { type: 'removeStep', messageId, stepId: 's2' })
+    expect(flowOf(c, ch).steps.map(s => [s.id, s.deps])).toEqual([
+      ['s1', []],
+      ['s4', ['s1']],
+    ])
+    const s1 = sessionOf(c, ch, 's1')
+    c.toolDone(s1, { summary: '画好了' })
+    await endTurn(c, s1, '画好了')
+    await settle()
+    expect(stepOf(c, ch, 's4').status).toBe('running')
+  })
+
+  it('删掉的是别人在等的最后一步：其余都交付了，流程直接完成；草稿和只剩一步时不能这样删', async () => {
+    const { c, a, b, ch } = await setup()
+    const { messageId } = await c.flowAction(ch, {
+      type: 'create',
+      title: '删末端',
+      steps: [
+        { id: 's1', title: '画贴图', memberId: a, deps: [], kind: 'work' },
+        { id: 's2', title: '写文档', memberId: b, deps: ['s1'], kind: 'work' },
+      ],
+    })
+    await expect(c.flowAction(ch, { type: 'removeStep', messageId, stepId: 's2' })).rejects.toThrow('草稿')
+    await c.flowAction(ch, { type: 'start', messageId })
+    await settle()
+    const s1 = sessionOf(c, ch, 's1')
+    c.toolDone(s1, { summary: '画好了' })
+    await c.flowAction(ch, { type: 'pause', messageId })
+    await endTurn(c, s1, '画好了')
+    await c.flowAction(ch, { type: 'removeStep', messageId, stepId: 's2' })
+    await c.flowAction(ch, { type: 'resume', messageId })
+    await settle()
+    expect(flowOf(c, ch).status).toBe('done')
   })
 })
 
@@ -1192,7 +1294,7 @@ describe('流程第三批（docs/ui/channels-pipeline.md §8）', () => {
     await c.post(ch, { text: '登录页按钮在深色模式下看不清', clientId: 'q1' })
     await settle()
     const lead = tasks(c, ch).at(-1)!
-    expect(lastTo(lead.sessionId!).text).toContain('只交一步')
+    expect(lastTo(lead.sessionId!).text).toContain('changes 只写一项')
     c.toolDone(lead.sessionId!, {
       summary: '样式问题',
       steps: [{ title: '改按钮对比度：样式归程序员', member: '程序员' }],
@@ -1221,7 +1323,7 @@ describe('流程第三批（docs/ui/channels-pipeline.md §8）', () => {
     await settle()
     const lead2 = tasks(c, ch).at(-1)!
     expect(lead2.assigneeId).toBe(a)
-    expect(lastTo(lead2.sessionId!).text).not.toContain('只交一步')
+    expect(lastTo(lead2.sessionId!).text).not.toContain('changes 只写一项')
     c.toolDone(lead2.sessionId!, { summary: '样式', steps: [{ title: '改注册页按钮', member: '程序员' }] })
     await endTurn(c, lead2.sessionId!, '拆好了')
     expect(flows().at(-1)?.flow?.status).toBe('draft')
@@ -1470,6 +1572,49 @@ describe('频道问题修复（docs/ui/channels-features.md §8）', () => {
     await settle()
     expect(tasks(again, ch)[0].sessionId).toBeTruthy()
     expect(sends().some(x => x.sessionId === tasks(again, ch)[0].sessionId)).toBe(true)
+  })
+
+  it('步骤失败后你在它的会话里接着说：这一轮算回这一步，交付后流程接着走', async () => {
+    const { c, a, b, ch } = await setup()
+    const { messageId } = await c.flowAction(ch, {
+      type: 'create',
+      title: '手动恢复',
+      steps: [
+        { id: 's1', title: '画贴图', memberId: a, deps: [], kind: 'work' },
+        { id: 's2', title: '写代码', memberId: b, deps: ['s1'], kind: 'work' },
+      ],
+    })
+    await c.flowAction(ch, { type: 'start', messageId })
+    await settle()
+    const s1 = sessionOf(c, ch, 's1')
+    const x = lastTo(s1)
+    const turn = `turn-${x.clientMessageId}`
+    c.hostEvent(
+      ev(s1, {
+        type: 'item_completed',
+        item: { kind: 'user', id: x.clientMessageId, text: '', createdAt: 0, turnId: turn },
+      }),
+    )
+    c.hostEvent(ev(s1, { type: 'turn_completed', turnId: turn, outcome: 'failed', error: '连不上模型服务' }))
+    c.hostEvent(ev(s1, { type: 'queue', items: [], paused: false }))
+    await settle()
+    expect(stepOf(c, ch, 's1').status).toBe('failed')
+    expect(flowOf(c, ch).status).toBe('paused')
+    // 你在会话窗口里发「继续」
+    c.hostEvent(
+      ev(s1, {
+        type: 'item_completed',
+        item: { kind: 'user', id: 'u-manual', text: '继续', createdAt: 0, turnId: 'turn-manual' },
+      }),
+    )
+    await settle()
+    expect(stepOf(c, ch, 's1').status).toBe('running')
+    expect(flowOf(c, ch).status).toBe('running')
+    expect(c.toolDone(s1, { summary: '贴图画好了' })).toContain('已交付')
+    c.hostEvent(ev(s1, { type: 'turn_completed', turnId: 'turn-manual', outcome: 'completed', error: null }))
+    await settle()
+    expect(stepOf(c, ch, 's1').status).toBe('delivered')
+    expect(stepOf(c, ch, 's2').status).toBe('running')
   })
 
   it('已停止的流程里重试步骤卡：卡片自己再做一轮，步骤不被拉回进行中', async () => {
