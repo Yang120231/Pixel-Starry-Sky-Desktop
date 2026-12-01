@@ -22,6 +22,9 @@ const SHELL_LANGS = new Set([
   'batch',
 ])
 
+/** 除了 Tab 以外的控制字符，和 Unicode 的行、段分隔符 */
+const CONTROL = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u2028\u2029]/
+
 /** 行首的提示符：$ 、> 、PS D:\x> 、C:\x> */
 const PROMPT = /^(?:\$|>|PS [^>\n]*>|[A-Za-z]:\\[^>\n]*>)(?:\s+|$)/
 
@@ -31,5 +34,8 @@ export function runnableCommand(lang: string | null, code: string): string | nul
   const lines = code.split(/\r?\n/).filter(line => line.trim() !== '')
   if (lines.length !== 1) return null
   const command = lines[0]!.trim().replace(PROMPT, '').trim()
+  // 看不见的控制字符不给运行：单独的 \r 进终端就是回车（前半截先跑了，后半截接着跑，Shift+点「只填」也挡不住），
+  // ESC 能改写终端显示。命令来自 AI 的回复，可能被网页、文件里的内容带偏，看到的和跑的必须是同一串
+  if (CONTROL.test(command)) return null
   return command || null
 }

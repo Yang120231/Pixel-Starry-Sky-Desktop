@@ -20,4 +20,11 @@ describe('runnableCommand', () => {
     expect(runnableCommand('bash', '$ ')).toBeNull()
     expect(runnableCommand('bash', '   \n')).toBeNull()
   })
+  it('带看不见的控制字符的不给：单独的 CR 进终端就是回车，ESC 能改写显示', () => {
+    expect(runnableCommand('bash', 'echo hi\rrm -rf ~')).toBeNull()
+    expect(runnableCommand('bash', 'echo \u001b[2Jhi')).toBeNull()
+    expect(runnableCommand('bash', 'echo a\u2028b')).toBeNull()
+    // Tab 照常
+    expect(runnableCommand('powershell', 'Get-ChildItem\tC:\\')).toBe('Get-ChildItem\tC:\\')
+  })
 })
