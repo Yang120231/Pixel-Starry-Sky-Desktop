@@ -15,7 +15,7 @@ const fill = {
 }
 
 describe('流程模板', () => {
-  it('小改：只有修改步，没有调研；有审核人时每步后面挂可选审查', () => {
+  it('简单：只有修改步，没有调研；有审核人时每步后面挂可选审查', () => {
     const steps = expandTemplate('small', fill)
     expect(steps.map(s => [s.role ?? s.kind, s.deps])).toEqual([
       ['change', []],
@@ -33,7 +33,7 @@ describe('流程模板', () => {
       ['change', ['s1']],
     ])
   })
-  it('大活：并行调研 → 主 Agent 写改动说明 → 修改', () => {
+  it('复杂：并行调研 → 主 Agent 写改动说明 → 修改', () => {
     const steps = expandTemplate('big', { ...fill, reviewer: null })
     expect(steps.map(s => [s.role, s.memberId, s.deps])).toEqual([
       ['research', 'main', []],

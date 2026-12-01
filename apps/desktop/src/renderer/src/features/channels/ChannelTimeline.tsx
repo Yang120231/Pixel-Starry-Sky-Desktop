@@ -376,6 +376,7 @@ export function ChannelTimeline({
                   task={row.task}
                   flow={row.flow}
                   membersById={membersById}
+                  readOnly={!!channel.archivedAt || channel.scope !== 'local'}
                   highlight={highlight === row.message.id}
                   onOpenSession={channel.scope === 'local' ? taskActions.onOpenSession : undefined}
                 />

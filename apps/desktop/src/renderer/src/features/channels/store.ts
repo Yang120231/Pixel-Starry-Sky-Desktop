@@ -43,6 +43,7 @@ import type {
   ChannelWakeup,
   WakeupOp,
 } from '../../../../shared/types/channels'
+import { normalizeDecisions } from '../../../../shared/channels/decisions'
 import { DEFAULT_TEAMMATE, type LeadAutoPolicy, type LeadAutoRules } from '../../../../shared/types/channels'
 import { cleanWakeupAdd, endWakeup, wakeupFirst } from '../../../../shared/channels/wakeup'
 import { getPage, subscribePage } from '@/features/layout/page'
@@ -1236,6 +1237,18 @@ const demo = {
       case 'discard':
         // 和正式数据一样：丢弃 = 标成已停止（消息记录只追加，不删）
         patch(f => stepStatus(f, 'stopped'))
+        break
+      case 'decide':
+        patch(f => ({
+          ...f,
+          steps: f.steps.map(x => {
+            if (x.id !== action.stepId || !x.result) return x
+            const list = normalizeDecisions(x.result)
+            if (action.index < 0 || action.index >= list.length) return x
+            const decisions = list.map((d, j) => (j === action.index ? { ...d, answer: action.choice } : d))
+            return { ...x, result: { ...x.result, decisions } }
+          }),
+        }))
         break
     }
     return action.messageId
