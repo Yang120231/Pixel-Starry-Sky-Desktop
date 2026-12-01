@@ -531,6 +531,31 @@ export interface FlowStep {
   usage?: FlowUsage | null
   /** 这一步用 user_ask 问你、还没回答的问题（status 是 asking） */
   question?: { text: string; at: number } | null
+  /** 按模板拆的流程里这一步是干什么的：调研（交结论、不改代码）/ 写改动说明 / 按说明修改；没有就是手写的步骤 */
+  role?: FlowStepRole | null
+  /** 这一步要交付什么（一句话，卡片正文写它） */
+  goal?: string | null
+  /** 审查步骤：可选的，软件按改动大小决定叫不叫 AI 审（见 shared/channels/flowTemplate.ts reviewSkippable） */
+  optional?: boolean
+  /** 可选的审查被软件跳过了（检查通过、改动小） */
+  skipped?: boolean
+}
+
+export type FlowStepRole = 'research' | 'brief' | 'change'
+
+/** 流程模板：小改（直接改）、标准（调研 → 改）、大活（并行调研 → 汇总 → 并行改） */
+export type FlowTemplate = 'small' | 'std' | 'big'
+
+/** 拟计划的成员按模板填的空（成员都换成了 id）；换模板时软件按它重新展开步骤 */
+export interface FlowTemplateFill {
+  research: { title: string; goal: string; memberId: string }[]
+  changes: { title: string; goal: string; memberId: string }[]
+  /** 审核人；null 是不审 */
+  reviewer: string | null
+  /** 主 Agent（拟计划的成员）：几个调研步时由它写改动说明 */
+  planner: string
+  /** 改动说明那一步的标题 */
+  briefTitle?: string
 }
 
 /** 一步（或几步加起来）的用量（docs/ui/channels-pipeline.md §10.1）：字段和用量页的 UsageTotals 同名 */
@@ -637,6 +662,9 @@ export interface ChannelFlow {
   isolate?: boolean
   /** 牵头 / 拆流程的成员交回的要点；草稿期间在频道里接着说会更新 */
   brief?: FlowBrief | null
+  /** 按哪个模板拆的、拟计划的成员填的空（换模板时按它重新展开）；手写 / 自定义的流程没有 */
+  template?: FlowTemplate | null
+  fill?: FlowTemplateFill | null
   /** 提案第几版（拆流程的成员每交回一次加一） */
   rev?: number
   /** 牵头自动拆 / @ 先出计划的那一轮没做完就关掉的（不留空草稿）：卡上写明，error 是那一轮的错误 */
@@ -645,7 +673,7 @@ export interface ChannelFlow {
 
 /** 建 / 改流程草稿时的一步（channels:flow） */
 export type FlowStepInput = Pick<FlowStep, 'id' | 'title' | 'memberId' | 'deps' | 'kind'> &
-  Partial<Pick<FlowStep, 'target' | 'settings' | 'gate'>>
+  Partial<Pick<FlowStep, 'target' | 'settings' | 'gate' | 'role' | 'goal' | 'optional'>>
 
 /** 建 / 改草稿时一起改的流程设置 */
 export interface FlowOptions {
@@ -661,7 +689,15 @@ export type FlowAction =
       steps?: FlowStepInput[]
       planner?: { memberId: string; request: string }
     } & FlowOptions)
-  | ({ type: 'update'; messageId: string; title?: string; steps?: FlowStepInput[]; brief?: FlowBrief } & FlowOptions)
+  | ({
+      type: 'update'
+      messageId: string
+      title?: string
+      steps?: FlowStepInput[]
+      brief?: FlowBrief
+      /** 换了模板（步骤已按它展开好） */
+      template?: FlowTemplate
+    } & FlowOptions)
   | { type: 'start' | 'pause' | 'resume' | 'stop' | 'discard'; messageId: string }
   /** 人工关卡：通过，或打回（note 必填：要改什么） */
   | { type: 'gate'; messageId: string; stepId: string; decision: 'approve' | 'reject'; note?: string }
@@ -671,6 +707,8 @@ export type FlowAction =
   | { type: 'replan'; messageId: string; memberId: string; settings?: FlowStepSettings | null }
   /** 回答一步用 user_ask 问你的问题 */
   | { type: 'answer'; messageId: string; stepId: string; text: string }
+  /** 开工后删一步还没开始的：依赖它的改接它的上游，审它的一起删（shared/channels/flowEdit.ts） */
+  | { type: 'removeStep'; messageId: string; stepId: string }
 
 /** 系统消息（主动提醒、每日简报）的作者 */
 export const SYSTEM_AUTHOR = 'system'

@@ -581,7 +581,14 @@ export interface FlowStepPromptInput {
   /** 分工提案里定下来的要点和还没定的 */
   brief?: FlowBriefInput | null
   lines: FlowLine[]
-  step: { no: string; title: string; kind: 'work' | 'review' | 'summary' }
+  step: {
+    no: string
+    title: string
+    kind: 'work' | 'review' | 'summary'
+    /** 按模板拆的：调研 / 写改动说明 / 修改；goal 是这一步要交付什么 */
+    role?: 'research' | 'brief' | 'change' | null
+    goal?: string | null
+  }
   inputs: FlowInput[]
   /** 审查步骤：被审的那一步 */
   target?: FlowInput | null
@@ -641,6 +648,25 @@ function inputText(i: FlowInput, locale: Locale): string {
     : `- ${i.no} ${i.title}（${i.member}）：${i.summary}${list}${open}`
 }
 
+/**
+ * 按模板拆的步骤各自怎么做、交什么（尽量让模型少写）：调研只交结论和带行号的文件（软件拿它给修改的人做阅读清单），
+ * 改动说明只写改哪、改成什么、验收标准，修改先读阅读清单、不全项目搜；检查软件会跑，修改的人不用贴输出
+ */
+function roleHint(role: FlowStepPromptInput['step']['role'], locale: Locale): string {
+  if (!role) return ''
+  if (en(locale))
+    return role === 'research'
+      ? 'This step only looks into things: do not change any files. In task_done, summary is the conclusions (a few short lines, no long write-up) and files lists the relevant files as path:start-end line ranges; the next steps read exactly those.'
+      : role === 'brief'
+        ? 'Write the change brief from the research above: which files to change, what each should become, and the acceptance criteria. Do not change files and do not repeat the research. In task_done, summary is the brief and files are the files to change.'
+        : 'Follow the brief above. Read the files and line ranges listed under the earlier steps first instead of searching the whole project. The app runs the checks (typecheck / tests) after you deliver, so do not paste their output; in task_done keep summary to one or two lines.'
+  return role === 'research'
+    ? '这一步只调研，不改任何文件。task_done 的 summary 写结论（几行短句，不写长文），files 写相关文件，每个写成「路径:起-止」行号范围；后面的步骤就读这些。'
+    : role === 'brief'
+      ? '根据上面的调研写改动说明：改哪些文件、各改成什么样、验收标准。不改文件，也不用复述调研。task_done 的 summary 就是改动说明，files 写要改的文件。'
+      : '按上面的说明改。先读前面步骤列出的文件和行号范围，不要全项目搜。交付后软件会跑检查（typecheck / 测试），不用贴输出；task_done 的 summary 写一两句就行。'
+}
+
 /** 流程里一步的提示词：流程概览、这一步要做什么、依赖交上来的东西、怎么交付 */
 export function flowStepPrompt(input: FlowStepPromptInput): string {
   const { locale, channel, step } = input
@@ -679,7 +705,9 @@ export function flowStepPrompt(input: FlowStepPromptInput): string {
         ? 'The next steps branch off from the current commit of this folder. Before task_done, commit the files you changed in this step (only yours, not git add -A); otherwise the next steps will not see them.'
         : '',
       `Your step: ${step.no} ${step.title}`,
-      `When you are really done, call the task_done tool (summary, files you changed); the flow moves on only after task_done. If you need something from another member${peers ? ` (${peers})` : ''}, call member_ask and then end your turn; the answer will be sent to you as a new message. If something only the user can decide is missing (it changes the result and you cannot infer it), call user_ask and end your turn instead of guessing or stopping; keep doing the parts that do not depend on it.`,
+      step.goal ? `Deliver: ${step.goal}` : '',
+      roleHint(step.role, locale),
+      `When you are really done, call the task_done tool (summary, files you changed); the flow moves on only after task_done. The channel shows your task_done summary as this step's receipt: write it as one or two plain sentences on what changed (no file paths, no test logs; files go in files). Your reply text itself stays short too, two or three lines at most; do not repeat the summary or list every detail. If you need something from another member${peers ? ` (${peers})` : ''}, call member_ask and then end your turn; the answer will be sent to you as a new message. If something only the user can decide is missing (it changes the result and you cannot infer it), call user_ask and end your turn instead of guessing or stopping; keep doing the parts that do not depend on it.`,
       deliveryFallback(locale),
       attachmentHint(locale),
     ]
@@ -712,7 +740,9 @@ export function flowStepPrompt(input: FlowStepPromptInput): string {
       ? '后面的步骤会从这个目录的当前提交分出去。调用 task_done 之前把你这一步改的文件提交（只提交你改的，别用 git add -A），不然后面的步骤看不到。'
       : '',
     `你这一步：${step.no} ${step.title}`,
-    `确实做完了再调用 task_done 工具交付（摘要、你改的文件）；流程只在 task_done 之后往下走。需要别的成员${peers ? `（${peers}）` : ''}提供东西时，调用 member_ask，然后结束这一轮，回答会作为新消息发给你。缺了只有用户能定的信息（影响结果、又推不出来）时，调用 user_ask 问用户再结束这一轮，不要瞎猜，也不要直接停下；不依赖它的部分先做。`,
+    step.goal ? `要交付：${step.goal}` : '',
+    roleHint(step.role, locale),
+    `确实做完了再调用 task_done 工具交付（摘要、你改的文件）；流程只在 task_done 之后往下走。频道把 task_done 的摘要当这一步的交付回执显示：用一两句大白话写改了什么（不写文件路径、不贴测试输出，文件放 files 里）。回复正文也要短，最多两三行，不要把摘要再说一遍或逐条列细节。需要别的成员${peers ? `（${peers}）` : ''}提供东西时，调用 member_ask，然后结束这一轮，回答会作为新消息发给你。缺了只有用户能定的信息（影响结果、又推不出来）时，调用 user_ask 问用户再结束这一轮，不要瞎猜，也不要直接停下；不依赖它的部分先做。`,
     deliveryFallback(locale),
     attachmentHint(locale),
   ]
@@ -742,13 +772,13 @@ export function flowPlanPrompt(input: {
       `In the channel #${input.channel}, the user wants this done by several AI members as a flow:\n${input.request}`,
       `Members you can use:\n${list}`,
       'You are in plan mode (read-only): look, do not change anything. Deliver through task_done; do not call ExitPlanMode or ask to leave plan mode.',
-      'Split it into at most 9 steps. Each step: title (what to do), member (exact name), deps (numbers of the steps that must be delivered first, counting from 1), kind ("work"; "review" with target = the step number it reviews; or "summary" for the final wrap-up). Steps that do not depend on each other run in parallel. If the work spans several layers (say the main process and the UI), first add a step that defines the shared interfaces and types, and make the others depend on it. Steps that run at the same time should not change the same files; put anything they share into that earlier step. Do not do the work yourself.',
+      'Pick a template and fill in its blanks; the app builds the steps, checks and the final report (do not add a summary step, and do not write steps). template: "small" (clear and small: just change), "std" (look first, then change; the default) or "big" (several things to look into in parallel, then change). research: what to look into, each {title (at most 12 characters), goal (one line: what conclusion to deliver), member}; leave member empty to do it yourself (preferred for a single topic); "small" has none, "std" uses only the first. changes: who changes what, each {title (at most 12 characters), goal (one line: what to deliver), member}; changes run in parallel, so they must not touch the same files. review: the member who reviews the changes, or empty for none (the app skips the review anyway when checks pass and the change is small). With several research items you write the change brief yourself before the changes start. Do not do the work yourself.',
       'Ask first, all at once: if something changes the result and cannot be inferred, call task_done once with summary and questions (at most 6, each {q, options}: 2-4 short options where possible) and no steps. The answers will be sent to you. Ask only what really matters; if nothing, skip this.',
-      'Then deliver the complete plan in one go, without asking again: steps (each may also have effort: "low" | "medium" | "high" | "xhigh", the reasoning effort that step needs; think hard on interfaces and reviews, less on mechanical work) and brief: goal (one line), facts (what was decided, {k, v}; things you decided for the user get suggested: true, e.g. acceptance criteria or tech stack nobody named). Leave open empty. Also give title: a short name for the plan (at most 20 characters), not a copy of the request. Nobody starts yet: the user can edit it or ask for changes, and starts it when ready.',
+      'Then deliver the complete plan in one go, without asking again: template, research, changes, review, and brief: goal (one line), facts (what was decided, {k, v}; things you decided for the user get suggested: true, e.g. acceptance criteria or tech stack nobody named). Leave open empty. Also give title: a short name for the plan (at most 20 characters), not a copy of the request. Nobody starts yet: the user can edit it or ask for changes, and starts it when ready.',
       toolLookup(input.locale),
-      'If the task_done tool is not available to you, put exactly the same JSON (summary, title, questions or steps and brief) in a ```json block at the end of your reply instead; the app reads it from there.',
+      'If the task_done tool is not available to you, put exactly the same JSON (summary, title, questions or template, research, changes, review and brief) in a ```json block at the end of your reply instead; the app reads it from there.',
       input.auto && input.route
-        ? 'You are the lead of this channel and the user did not name anyone. If this is just a question, do not call task_done: answer directly in your reply. If one member can finish it in one go, deliver exactly one step assigned to the member whose role fits best (when two fit equally, prefer the one marked less busy; it may be you); its title says what to do and, briefly, why that member. The app assigns it right away, no draft. Use several steps only when it really needs several members.'
+        ? 'You are the lead of this channel and the user did not name anyone. If this is just a question, do not call task_done: answer directly in your reply. If one member can finish it in one go, use template "small" with exactly one changes item assigned to the member whose role fits best (when two fit equally, prefer the one marked less busy; it may be you); its goal says what to do and, briefly, why that member. The app assigns it right away, no draft. Use more only when it really needs several members.'
         : input.auto
           ? 'You are the lead of this channel and the user did not name anyone. If this is just a question, or one member can finish it in one go, do not call task_done: answer directly in your reply.'
           : '',
@@ -765,13 +795,13 @@ export function flowPlanPrompt(input: {
     `用户想在频道 #${input.channel} 里让几个 AI 成员按流程做这件事：\n${input.request}`,
     `能用的成员：\n${list}`,
     '你现在在计划模式（只读）：只看不改。计划用 task_done 交，不要调用 ExitPlanMode，也不要申请退出计划模式。',
-    '把它拆成最多 9 步。每一步写：title（做什么）、member（成员名字，原样写）、deps（要先交付的步骤序号，从 1 数）、kind（"work" 干活；"review" 审查，target 写审第几步；"summary" 最后汇总）。互相不依赖的步骤会同时做。跨好几层的活（比如主进程和界面都要改），先安排一步定共用的接口和类型，其余步骤依赖它；同时做的步骤不要改同一批文件，要共用的东西放进前面那一步。不要自己动手做这件事。',
+    '选一个模板、填空；步骤、检查和最后的交付报告由软件生成（不要加汇总步骤，也不要写 steps）。template："small"（小改：需求明确、改动小，直接改）、"std"（标准：先调研再改，默认用它）、"big"（大活：好几个方向并行调研再改）。research：调研什么，每项 {title（12 字以内）, goal（一句话：交付什么结论）, member}；member 留空就是你自己调研（只有一个方向时优先你自己）；small 不写，std 只用第一项。changes：谁改什么，每项 {title（12 字以内）, goal（一句话：交付什么）, member}；修改会同时做，不要让两项改同一批文件。review：审修改的成员，不审就留空（检查通过、改动小时软件本来就会跳过审查）。调研有好几项时，开始修改前由你写一份改动说明。不要自己动手做这件事。',
     '先问、一次问完：有影响结果、又推不出来的事要用户定时，先只调用一次 task_done，写 summary 和 questions（最多 6 个，每个 {q, options}，尽量给 2–4 个简短选项），不写 steps。用户答完会发给你。只问真正要紧的，没有就跳过这一步。',
-    '然后一次交出完整计划，不要再追问：steps（每一步可以带 effort："low" | "medium" | "high" | "xhigh"，这一步需要的推理强度；定接口、审查要想得深，照着写的活用低一些）和 brief：goal（一句话目标）、facts（定下来的，{k, v}；你替用户定的标 suggested: true，比如没人提的验收标准、技术栈），open 留空。再写 title：给计划起个短名字（20 字以内），不要照抄用户的原话。现在不会开工：用户可以直接改、或说要改哪里，确认后才开始。',
+    '然后一次交出完整计划，不要再追问：template、research、changes、review 和 brief：goal（一句话目标）、facts（定下来的，{k, v}；你替用户定的标 suggested: true，比如没人提的验收标准、技术栈），open 留空。再写 title：给计划起个短名字（20 字以内），不要照抄用户的原话。现在不会开工：用户可以直接改、或说要改哪里，确认后才开始。',
     toolLookup(input.locale),
-    '如果你这边没有 task_done 工具，就把一模一样的 JSON（summary、title、questions 或 steps 和 brief）放在回复最后的 ```json 代码块里，软件会从那里读取。',
+    '如果你这边没有 task_done 工具，就把一模一样的 JSON（summary、title、questions 或 template、research、changes、review 和 brief）放在回复最后的 ```json 代码块里，软件会从那里读取。',
     input.auto && input.route
-      ? '你是这个频道的牵头成员，用户没有点名交给谁。如果这只是个问题，不要调用 task_done，直接在回复里回答。如果一个成员一次就能做完，只交一步，交给职责最合适的那个成员（两个一样合适时挑标着手上活少的；也可以是你自己），这一步的 title 写做什么、再简短说为什么交给他。软件会直接派活，不出草稿。真要几个人分工时才拆成几步。'
+      ? '你是这个频道的牵头成员，用户没有点名交给谁。如果这只是个问题，不要调用 task_done，直接在回复里回答。如果一个成员一次就能做完，用 "small" 模板、changes 只写一项，交给职责最合适的那个成员（两个一样合适时挑标着手上活少的；也可以是你自己），goal 写做什么、再简短说为什么交给他。软件会直接派活，不出草稿。真要几个人分工时才多写。'
       : input.auto
         ? '你是这个频道的牵头成员，用户没有点名交给谁。如果这只是个问题，或者一个成员一次就能做完，不要调用 task_done，直接在回复里回答。'
         : '',
