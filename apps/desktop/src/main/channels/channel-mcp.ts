@@ -134,6 +134,10 @@ const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
+        headline: {
+          type: 'string',
+          description: '一句话（30 字以内）：给用户看的一句话结果，写在交付消息最前面；细节放 summary / points',
+        },
         summary: {
           type: 'string',
           minLength: 1,
@@ -142,19 +146,20 @@ const TOOLS = [
         points: {
           type: 'array',
           items: { type: 'string' },
-          description: '要点，一条一句短话（最多 8 条），可不填；类名、路径用反引号括起来',
+          description: '要点，一条一句短话（最多 3 条），可不填；类名、路径用反引号括起来',
         },
         title: { type: 'string', description: '拆流程时：给计划起的短名字（20 字以内），不要照抄需求原话' },
         files: { type: 'array', items: { type: 'string' }, description: '你改了哪些文件（相对路径），可不填' },
         open: {
           type: 'array',
           items: { type: 'string' },
-          description: '还没做完、没验证到的，一条一项（最多 10 条），可不填；后面的步骤和汇总会看到',
+          description: '还没做完、没验证到的，一条一项（最多 2 条），可不填；后面的步骤和汇总会看到',
         },
         decide: {
           type: 'array',
           items: { type: 'string' },
-          description: '要用户拍板的事，一条一项（最多 6 条），可不填；写清选项和你的建议',
+          description:
+            '要用户拍板的事，一条一项（最多 6 条），可不填；格式：「问题？｜选项1（建议）｜选项2」（用 ｜ 分隔问题和 2–4 个按钮选项）',
         },
         verdict: { type: 'string', enum: ['pass', 'reject'], description: '审查步骤：通过或打回' },
         issues: { type: 'array', items: { type: 'string' }, description: '打回时的问题，一条一个，要具体到能照着改' },

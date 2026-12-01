@@ -31,7 +31,8 @@ import { FLOW_MAX_STEPS, removePlan } from '../../../../shared/channels/flowEdit
 import { MemberAvatar } from './ChannelMessage'
 import { ActivityLines } from './ActivityLines'
 import { activityView, taskElapsed } from './taskActivity'
-import { durText, usageText } from './format'
+import { durText, usageBreakdownTitle, usageText, usageTotalTokens } from './format'
+import { formatTokens } from '@/features/usage/format'
 import { channelActions } from './store'
 import { stepStats } from './ChannelFlowCard'
 import {
@@ -145,8 +146,11 @@ function Terminal({ id, done }: { id: typeof IN | typeof OUT; done: boolean }) {
   )
 }
 
+/** 交付卡里「没做完」最多列几条，多的悬停看 */
+const OPEN_MAX = 3
+
 /**
- * 交付卡（汇总和交付端点合成一张，放最右边）：报告全由软件拼——改了哪些文件、增删行数、各步的检查、审查结论、没做完的。
+ * 交付卡（汇总和交付端点合成一张，放最右边）：报告由软件拼——改了哪些文件、增删行数、各步的检查、审查结论、没做完的。
  * 只在按模板拆的流程上用；手写的流程照旧是一个交付小圆点
  */
 function DeliverCard({
@@ -178,7 +182,10 @@ function DeliverCard({
       data-node={OUT}
       className="flow-node relative z-[1] w-[300px] shrink-0 rounded-2xl border-[1.5px] border-[color-mix(in_srgb,var(--avatar-blue)_45%,transparent)] shadow-[0_0_0_4px_color-mix(in_srgb,var(--avatar-blue)_8%,transparent)]"
     >
-      <div className="flex h-[42px] items-center gap-1.5 rounded-t-2xl border-b border-line-subtle bg-[color-mix(in_srgb,var(--avatar-blue)_7%,transparent)] px-3">
+      <div
+        title={tr('channels.canvas.deliver.hint')}
+        className="flex h-[42px] items-center gap-1.5 rounded-t-2xl border-b border-line-subtle bg-[color-mix(in_srgb,var(--avatar-blue)_7%,transparent)] px-3"
+      >
         {done ? (
           <CircleCheck size={14} strokeWidth={1.75} className="shrink-0 text-success" />
         ) : (
@@ -219,20 +226,27 @@ function DeliverCard({
             {open.length > 0 && (
               <>
                 <dt className="text-warn-fg">{tr('channels.canvas.deliver.open')}</dt>
-                <dd className="min-w-0 text-warn-fg">{open.join(sep)}</dd>
+                <dd className="min-w-0 text-warn-fg" title={open.join('\n')}>
+                  {/* 每条最多两行、只列前几条，全文悬停看，免得把卡片撑得很长 */}
+                  <ul className="flex flex-col gap-1">
+                    {open.slice(0, OPEN_MAX).map((o, i) => (
+                      <li key={i} className="line-clamp-2 leading-relaxed">
+                        {o}
+                      </li>
+                    ))}
+                  </ul>
+                  {open.length > OPEN_MAX && (
+                    <span className="text-label text-fg-faint">
+                      {tr('channels.canvas.deliver.openMore', { n: open.length - OPEN_MAX })}
+                    </span>
+                  )}
+                </dd>
               </>
             )}
           </dl>
         ) : (
           <p className="line-clamp-3 leading-relaxed text-fg-faint">{tr('channels.canvas.deliver.wait')}</p>
         )}
-        <div className="flex items-center gap-1.5 border-t border-dashed border-line-subtle pt-2">
-          <span className="inline-flex h-[22px] items-center gap-1 rounded-full border border-dashed border-line-strong px-2 text-label text-fg-muted">
-            <Settings2 size={11} strokeWidth={1.75} />
-            {tr('channels.canvas.deliver.by')}
-          </span>
-          <span className="ml-auto text-label text-success">{tr('channels.canvas.zeroToken')}</span>
-        </div>
       </div>
       <Port side="in" on={done} />
     </div>
@@ -314,14 +328,13 @@ function StageLine({ label, tone, text }: { label: string; tone: 'ok' | 'warn' |
   )
 }
 
-/** 菜单里的一行：头像、名字、模型；当前的打勾，正在干活的标「忙」，审核菜单里的执行本人置灰 */
+/** 菜单里的一行：头像、名字、模型；当前的打勾，正在干活的标「忙」，审核菜单里的执行本人标出来 */
 function PickRow({
   icon,
   name,
   sub,
   checked,
   tag,
-  disabled,
   title,
   onClick,
 }: {
@@ -330,7 +343,6 @@ function PickRow({
   sub: string
   checked: boolean
   tag?: { text: string; busy?: boolean; title?: string } | null
-  disabled?: boolean
   title?: string
   onClick: () => void
 }) {
@@ -341,13 +353,11 @@ function PickRow({
       aria-checked={checked}
       data-menu-item
       data-pick-row
-      disabled={disabled}
       title={title}
       onClick={onClick}
       className={cn(
         'flex w-full min-w-0 items-center gap-2.5 rounded-md px-2 py-1.5 text-left outline-none',
         checked ? 'bg-accent-soft' : 'hover:bg-hover focus-visible:bg-hover',
-        disabled && 'cursor-default opacity-45 hover:bg-transparent',
       )}
     >
       {icon}
@@ -372,7 +382,7 @@ function PickRow({
 }
 
 /**
- * 能换人的成员（草稿里）：点开选 AI 成员；审核槽多一项「留空」、执行本人不能选。
+ * 能换人的成员（草稿里）：点开选 AI 成员；审核槽多一项「留空」；执行本人也能选（自己审或用同一个模型审）。
  * member 为 undefined 时是空的审核槽（虚线，悬停出 +）。打开时胶囊描一圈强调色、画布上别的卡淡下去（globals.css）
  */
 function MemberPick({
@@ -394,7 +404,7 @@ function MemberPick({
   full?: boolean
   /** 菜单头：第几步、换执行还是设审核、这一步的标题 */
   heading: { n: number; kind: 'exec' | 'review'; title: string }
-  /** 审核菜单里执行这一步的成员（不能自己审自己） */
+  /** 审核菜单里执行这一步的成员（只标出来，也能选） */
   self?: string
   onPick: (memberId: string) => void
 }) {
@@ -410,13 +420,13 @@ function MemberPick({
   // 打开时焦点放在当前选中的那一行，↑↓ 在能选的行之间移动
   useLayoutEffect(() => {
     if (!open) return
-    const rows = [...(list.current?.querySelectorAll<HTMLButtonElement>('[data-pick-row]:not(:disabled)') ?? [])]
+    const rows = [...(list.current?.querySelectorAll<HTMLButtonElement>('[data-pick-row]') ?? [])]
     ;(rows.find(r => r.getAttribute('aria-checked') === 'true') ?? rows[0])?.focus()
   }, [open])
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
     e.preventDefault()
-    const rows = [...(list.current?.querySelectorAll<HTMLButtonElement>('[data-pick-row]:not(:disabled)') ?? [])]
+    const rows = [...(list.current?.querySelectorAll<HTMLButtonElement>('[data-pick-row]') ?? [])]
     const i = rows.indexOf(document.activeElement as HTMLButtonElement)
     const next = rows[(i + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length]
     next?.focus()
@@ -500,7 +510,6 @@ function MemberPick({
                 name={a.name}
                 sub={(a.kind === 'agent' && a.model) || tr('channels.canvas.menu.followModel')}
                 checked={a.id === member?.id}
-                disabled={isSelf}
                 tag={
                   isSelf
                     ? { text: tr('channels.canvas.menu.self') }
@@ -556,7 +565,6 @@ function CheckRow({ task }: { task: ChannelTask | undefined }) {
           </span>
         ))
       )}
-      <span className="ml-auto text-label text-success">{tr('channels.canvas.zeroToken')}</span>
     </div>
   )
 }
@@ -691,6 +699,22 @@ function reviewLine(
   if (r.status === 'running') return { text: tr('channels.canvas.rv.looking', { name: who }), tone: 'warn' }
   if (r.status === 'pending') return { text: tr('channels.canvas.rv.queued', { name: who }), tone: 'warn' }
   return { text: stepStatus(r).text, tone: 'warn' }
+}
+
+/** 节点上的用量：有记录才显示，浅灰等宽数字放在行最右，悬停看分项和费用 */
+function RowTokens({ usage }: { usage: FlowStep['usage'] }) {
+  if (!usage || usage.records <= 0) return null
+  const total = usageTotalTokens(usage)
+  if (!total) return null
+  return (
+    <span
+      title={usageBreakdownTitle(usage)}
+      className="ml-auto shrink-0 font-mono text-meta whitespace-nowrap text-fg-faint tabular-nums"
+    >
+      {usage.unrecorded > 0 ? '≥ ' : ''}
+      {formatTokens(total)}
+    </span>
+  )
 }
 
 function Node({
@@ -876,13 +900,16 @@ function Node({
                 onPick={id => edit.onMember!(step.id, id)}
               />
             ) : (
-              <MemberChip member={exec} model={step.settings?.model} state={execState(step)} />
+              <>
+                <MemberChip member={exec} model={step.settings?.model} state={execState(step)} />
+                <RowTokens usage={step.usage} />
+              </>
             )}
           </div>
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="w-7 shrink-0 text-label text-fg-faint">{tr('channels.canvas.reviewer')}</span>
-            {agents && edit?.onReviewer ? (
-              reviews.length ? (
+          {agents && edit?.onReviewer ? (
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <span className="w-7 shrink-0 text-label text-fg-faint">{tr('channels.canvas.reviewer')}</span>
+              {reviews.length ? (
                 reviews.map(r => (
                   <MemberPick
                     key={r.id}
@@ -906,26 +933,30 @@ function Node({
                   self={step.memberId}
                   onPick={id => edit.onReviewer!(step.id, null, id)}
                 />
-              )
-            ) : reviews.length ? (
-              reviews.map(r => (
-                <MemberChip
-                  key={r.id}
-                  member={members.get(r.memberId)}
-                  model={r.settings?.model}
-                  state={reviewState(step, r)}
-                />
-              ))
-            ) : (
-              // 审核留空：一个空的虚线槽位，没有人审核，做完直接交付
+              )}
+            </div>
+          ) : reviews.length ? (
+            reviews.map((r, ri) => (
+              <div key={r.id} className="flex min-w-0 items-center gap-1.5">
+                <span className="w-7 shrink-0 text-label text-fg-faint">
+                  {ri === 0 ? tr('channels.canvas.reviewer') : ''}
+                </span>
+                <MemberChip member={members.get(r.memberId)} model={r.settings?.model} state={reviewState(step, r)} />
+                <RowTokens usage={r.usage} />
+              </div>
+            ))
+          ) : (
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span className="w-7 shrink-0 text-label text-fg-faint">{tr('channels.canvas.reviewer')}</span>
+              {/* 审核留空：一个空的虚线槽位，没有人审核，做完直接交付 */}
               <span
                 role="img"
                 aria-label={tr('channels.canvas.noReviewHint')}
                 title={tr('channels.canvas.noReviewHint')}
                 className="inline-block h-[22px] w-[46px] rounded-full border border-dashed border-line-strong"
               />
-            )}
-          </div>
+            </div>
+          )}
         </div>
       </div>
       <Port side="in" live={live} on={done} />
@@ -1134,8 +1165,8 @@ export function FlowCanvas({
               key={i}
               className={cn(
                 'flex flex-col gap-[22px]',
-                // 按模板拆的：步骤卡固定 300px，多了就横着滚，不压窄
-                flow.template ? 'w-[300px] shrink-0' : 'min-w-[240px] flex-[0_1_340px]',
+                // 按模板拆的：步骤卡固定 330px，多了就横着滚，不压窄
+                flow.template ? 'w-[330px] shrink-0' : 'min-w-[240px] flex-[0_1_340px]',
               )}
               style={{ marginLeft: gaps[i] }}
             >

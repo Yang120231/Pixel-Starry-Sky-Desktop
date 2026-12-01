@@ -67,6 +67,10 @@ const toInput = (s: FlowStep | FlowStepInput): FlowStepInput => ({
   ...(s.target ? { target: s.target } : {}),
   ...(s.gate ? { gate: true } : {}),
   ...(s.settings && Object.keys(s.settings).length ? { settings: s.settings } : {}),
+  // 模板拆的步骤带着角色、交付什么、可选审查：草稿画布要显示，存草稿和开工也要原样带回去
+  ...(s.role ? { role: s.role } : {}),
+  ...(s.goal ? { goal: s.goal } : {}),
+  ...(s.optional ? { optional: true } : {}),
 })
 
 /** 一步的临时设置（第 20 项）：不写的跟随成员 */
@@ -1722,6 +1726,14 @@ export function ChannelFlowCard({
       {flow.wip && flow.status !== 'done' && flow.status !== 'stopped' && (
         <p className="mb-1 text-meta text-fg-muted">{tr('channels.flow.wip', { path: flow.wip })}</p>
       )}
+      {flow.land && (
+        <FlowLandLine
+          flow={flow}
+          busy={busy}
+          readOnly={readOnly}
+          onLand={() => void run({ type: 'land', messageId: message.id })}
+        />
+      )}
       {flow.brief && (
         <details className="mb-1 text-meta text-fg-muted">
           <summary className="cursor-pointer select-none">
@@ -1846,6 +1858,53 @@ export function ChannelFlowCard({
   ) : (
     <div className="conversation-message mt-3 pl-10" data-channel-message={message.id}>
       {card}
+    </div>
+  )
+}
+
+/** 汇合改在副本里做了（主目录有你自己没提交的改动）：成果在哪个分支、合并回主目录了没有 */
+function FlowLandLine({
+  flow,
+  busy,
+  readOnly,
+  onLand,
+}: {
+  flow: ChannelFlow
+  busy: boolean
+  readOnly?: boolean
+  onLand: () => void
+}) {
+  const land = flow.land!
+  const done = flow.status === 'done'
+  if (land.status === 'merged')
+    return (
+      <p data-flow-land="merged" className="mb-1 text-meta text-success">
+        {tr('channels.flow.land.merged', {
+          branch: land.branch,
+          path: land.path,
+          commit: (land.commit ?? '').slice(0, 7),
+        })}
+      </p>
+    )
+  const text = !done
+    ? tr('channels.flow.land.copy', { branch: land.branch, path: land.path })
+    : land.status === 'conflict'
+      ? tr('channels.flow.land.conflict', {
+          branch: land.branch,
+          path: land.path,
+          files: (land.files ?? []).slice(0, 5).join(', ') || '—',
+        })
+      : land.status === 'failed'
+        ? tr('channels.flow.land.failed', { branch: land.branch, error: land.error ?? '' })
+        : tr('channels.flow.land.pending', { branch: land.branch, path: land.path })
+  return (
+    <div data-flow-land={land.status} className="mb-1 flex flex-wrap items-center gap-2 text-meta">
+      <span className={cn('min-w-0 break-words', done ? 'text-warn' : 'text-fg-muted')}>{text}</span>
+      {done && !readOnly && (
+        <Button variant="primary" className="h-7 px-2.5 text-meta" disabled={busy} onClick={onLand}>
+          {tr('channels.flow.land.merge')}
+        </Button>
+      )}
     </div>
   )
 }

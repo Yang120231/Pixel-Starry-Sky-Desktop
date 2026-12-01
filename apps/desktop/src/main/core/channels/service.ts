@@ -113,6 +113,7 @@ import {
   followsChannel,
   type AgentTools,
   type ChannelAlert,
+  type FlowLand,
 } from '../../../shared/types/channels'
 import { countsUnread, threadMessages, threadRootOf } from '../../../shared/channels/threads'
 import { cleanAvatar } from '../../../shared/channels/avatar'
@@ -120,6 +121,7 @@ import { cleanFolders, cleanRoles, samePath, workspaceText } from '../../../shar
 import { removeFlowStep, removePlan } from '../../../shared/channels/flowEdit'
 import { checkProblems, fixRequest, type CheckRun } from '../../../shared/types/checks'
 import { FLOW_TEMPLATES, reviewSkippable } from '../../../shared/channels/flowTemplate'
+import { normalizeDecisions, parseDecideItem } from '../../../shared/channels/decisions'
 import {
   ACCEPTANCE_MAX,
   type GitFailure,
@@ -226,6 +228,7 @@ import {
   cleanSchedule,
   cleanSteps,
   copyPlan,
+  copyName,
   forksAt,
   defaultLimits,
   draftProblem,
@@ -512,7 +515,7 @@ const LEAD_MIN_CHARS = 8
 const replyToOf = (c: { replyTo?: ChannelReplyTo | null }): string | null =>
   c.replyTo?.kind === 'member' ? c.replyTo.memberId : null
 
-/** 汇合步骤开始前主目录有没提交的改动（第 11 项）：这一步算失败，流程按 dirty 停下；后面跟着项目路径 */
+/** 旧版本汇合步骤开始前主目录有没提交的改动时的错误（现在改在副本里汇合，不再报）：升级前停下的流程还认得它 */
 const DIRTY_ERROR = '项目主目录有没提交的改动：先提交或暂存，再继续流程'
 
 /** 频道工具一次最多读这么多条；串里回复最多这么长、一项活最多回复 / 提议几次 */
@@ -717,10 +720,6 @@ export class Channels {
 
   private pathOfProject(projectId: string): string {
     return this.deps.projects().find(p => p.id === projectId)?.path ?? projectId
-  }
-
-  private dirtyError(projectId: string): string {
-    return `${DIRTY_ERROR}（${this.pathOfProject(projectId)}）`
   }
 
   /** 流程里按项目分开算副本（docs/ui/channels-pipeline.md §6.4）：按成员在这个频道实际干活的目录；成员不在了算单独一个 */
@@ -4149,7 +4148,12 @@ export class Channels {
       summary: s.result?.summary ?? '',
       files: s.result?.files ?? [],
       points: s.result?.points ?? [],
-      open: [...(s.result?.decide ?? []), ...(s.result?.open ?? [])],
+      open: [
+        ...normalizeDecisions(s.result)
+          .filter(d => !d.answer)
+          .map(d => d.q),
+        ...(s.result?.open ?? []),
+      ],
     }
   }
 
@@ -4177,13 +4181,13 @@ export class Channels {
           : step.copy
             ? { branch: step.copy.branch, base: null }
             : null
-    const merge =
-      plan?.kind === 'main'
-        ? plan.merge.flatMap(id => {
-            const d = flow.steps.find(x => x.id === id)
-            return d?.copy ? [{ no: this.stepNo(flow, d.id), title: d.title, branch: d.copy.branch }] : []
-          })
-        : []
+    const mergeIds = plan?.kind === 'main' ? plan.merge : (step.mergeFrom ?? [])
+    const merge = mergeIds.length
+      ? mergeIds.flatMap(id => {
+          const d = flow.steps.find(x => x.id === id)
+          return d?.copy ? [{ no: this.stepNo(flow, d.id), title: d.title, branch: d.copy.branch }] : []
+        })
+      : []
     const locale = this.deps.locale()
     const status = STEP_STATUS[locale === 'en-US' ? 'en' : 'zh']
     const delivered = flow.steps.filter(s => s.status === 'delivered' && s.id !== step.id && s.id !== step.target)
@@ -4356,7 +4360,8 @@ export class Channels {
     const c = this.store.channels.get(run.channelId)
     if (!m || !step || !c) return { prompt: null }
     const prompt = (plan: CopyPlan | null, overlap?: FlowStep['overlap']): string => {
-      const head = this.stepPrompt(c, m.flow, step, plan, overlap)
+      // 在副本里汇合的那一步重试：要合并的分支和重叠文件照旧写进提示词
+      const head = this.stepPrompt(c, m.flow, step, plan, overlap ?? (step.mergeFrom ? step.overlap : undefined))
       // 上一轮还没开始就失败、重试原样再发的就是完整的提示词：只发一遍（按现在的位置写）
       const opening = head.split('\n\n')[0]
       return run.round > 1 && !run.prompt.startsWith(opening) ? `${head}\n\n${run.prompt}` : head
@@ -4373,7 +4378,6 @@ export class Channels {
       plan.kind === 'main' ? plan.merge : plan.kind === 'new' && plan.base ? [plan.base] : [],
     )
     if (plan.kind === 'main') {
-      if (plan.merge.length && (await copies.dirty(project))) throw new Error(this.dirtyError(project))
       // 要合并两个以上分支：先看它们有没有改同样的文件，提示词里和流程卡上都提醒
       const changed = copies.changed
       const overlap =
@@ -4391,6 +4395,9 @@ export class Channels {
         this.updateFlow(run.channelId, run.flow!.messageId, f =>
           withStep(f, step.id, { overlap: overlap.length ? overlap : undefined }),
         )
+      // 主目录有你自己没提交的改动：不停下，汇合改在从主目录当前提交分出的副本里做，流程做完再合并回主目录
+      if (plan.merge.length && (await copies.dirty(project)))
+        return this.mergeInCopy(run, step, plan.merge, project, overlap)
       return { prompt: prompt(plan, overlap) }
     }
     let copy = plan.kind === 'reuse' ? plan.copy : null
@@ -4407,6 +4414,88 @@ export class Channels {
     if (step.copy?.id !== saved.id)
       this.updateFlow(run.channelId, run.flow!.messageId, f => withStep(f, step.id, { copy: saved }))
     return { copyId: saved.id, prompt: prompt({ kind: 'reuse', copy: saved }) }
+  }
+
+  /**
+   * 汇合步骤在副本里合并（主目录有你自己没提交的改动时）：副本基于主目录当前提交，AI 在里面把前面各步的分支合进来、
+   * 解决冲突、跑检查；流程做完后软件把这个分支压成一个提交合并回主目录（landFlow），合不进去就在流程卡上等你点
+   */
+  private async mergeInCopy(
+    run: TaskRun,
+    step: FlowStep,
+    merge: string[],
+    project: string,
+    overlap: FlowStep['overlap'],
+  ): Promise<{ copyId?: string; prompt: string | null }> {
+    const { messageId } = run.flow!
+    const c = this.store.channels.get(run.channelId)!
+    const flow = this.flowMessage(run.channelId, messageId)!.flow
+    const { name, branch } = copyName(messageId, flow, step.id)
+    const copy = await this.createCopy(project, { name, branch, base: '' })
+    // 不是 Git 仓库（查脏不会是 true，防御一下）：照旧在主目录做
+    if (!copy) return { prompt: this.stepPrompt(c, flow, step, { kind: 'main', merge }) }
+    const saved = { id: copy.id, branch: copy.branch, path: copy.path }
+    const next = this.updateFlow(run.channelId, messageId, f => ({
+      ...withStep(f, step.id, { copy: saved, mergeFrom: merge }),
+      land: { status: 'pending', branch: saved.branch, path: this.pathOfProject(project), projectId: project },
+    }))
+    const fresh = next?.steps.find(s => s.id === step.id) ?? { ...step, copy: saved, mergeFrom: merge }
+    const head = this.stepPrompt(c, next ?? flow, fresh, { kind: 'reuse', copy: saved }, overlap)
+    const opening = head.split('\n\n')[0]
+    const prompt = run.round > 1 && !run.prompt.startsWith(opening) ? `${head}\n\n${run.prompt}` : head
+    return { copyId: saved.id, prompt }
+  }
+
+  private readonly flowLanding = new Set<string>()
+
+  /**
+   * 把汇合分支合并回主目录（流程做完时自动试一次，之后你在流程卡上点）。主目录有改动时留在 pending，不算失败；
+   * manual：你点的，合不进去抛错给界面提示
+   */
+  private async landFlow(channelId: string, messageId: string, manual = false): Promise<void> {
+    const flow = this.flowMessage(channelId, messageId)?.flow
+    const land = flow?.land
+    const copies = this.deps.copies
+    if (!flow || !land || land.status === 'merged') return
+    if (!copies?.squashMerge) {
+      if (manual) throw new Error('现在不能合并')
+      return
+    }
+    if (this.flowLanding.has(messageId)) {
+      if (manual) throw new Error('正在合并，稍等')
+      return
+    }
+    this.flowLanding.add(messageId)
+    try {
+      const summary = flow.steps.find(s => s.copy?.branch === land.branch && s.mergeFrom)?.result?.summary ?? ''
+      const r = await copies.squashMerge(
+        land.projectId,
+        land.branch,
+        [flow.title, summary].filter(Boolean).join('\n\n'),
+      )
+      const next: FlowLand = r.ok
+        ? { ...land, status: 'merged', commit: r.commit, files: undefined, error: undefined }
+        : r.failure.kind === 'conflict'
+          ? { ...land, status: 'conflict', files: r.failure.files ?? [], error: undefined }
+          : r.failure.kind === 'dirty' && !r.failure.files?.length
+            ? { ...land, status: 'pending', files: undefined, error: undefined }
+            : { ...land, status: 'failed', error: mergeFailure(r.failure), files: undefined }
+      this.updateFlow(channelId, messageId, f => (f.land?.branch === land.branch ? { ...f, land: next } : f))
+      if (manual && next.status === 'pending') throw new Error('主目录有没提交的改动，先提交或收起再合并')
+      if (manual && next.status === 'failed') throw new Error(next.error)
+    } catch (e) {
+      if (manual) throw e
+      this.deps.log?.('汇合分支合并回主目录失败', e)
+    } finally {
+      this.flowLanding.delete(messageId)
+    }
+  }
+
+  /** 流程做完：汇合在副本里做的先替它提交，再删副本，最后试着合并回主目录 */
+  private async flowFinished(channelId: string, messageId: string, flow: ChannelFlow): Promise<void> {
+    if (flow.land && flow.land.status !== 'merged') await this.commitCopies(flow, [flow.land.branch])
+    await this.cleanupCopies(flow)
+    if (flow.land && flow.land.status !== 'merged') await this.landFlow(channelId, messageId)
   }
 
   /** 建副本：不是 Git 仓库返回 null（在主目录做）；上次没建成留下的分支接着用 */
@@ -4584,7 +4673,7 @@ export class Channels {
     if (!c || !m || m.flow.status !== 'running') return
     if (allDelivered(m.flow)) {
       const done = this.updateFlow(channelId, messageId, f => ({ ...f, status: 'done', paused: null }))
-      if (done) void this.cleanupCopies(done)
+      if (done) void this.flowFinished(channelId, messageId, done)
       return
     }
     const starting = startable(m.flow).map(s => s.id)
@@ -4759,10 +4848,12 @@ export class Channels {
     const { messageId } = run.flow!
     const result: FlowResult = {
       summary: done.summary,
+      ...(done.headline ? { headline: done.headline } : {}),
       files: done.files.length ? done.files : changedFiles(run),
       ...(done.points?.length ? { points: done.points } : {}),
       ...(done.open?.length ? { open: done.open } : {}),
       ...(done.decide?.length ? { decide: done.decide } : {}),
+      ...(done.decisions?.length ? { decisions: done.decisions } : {}),
       ...(done.verdict ? { verdict: done.verdict, issues: done.issues ?? [] } : {}),
     }
     this.store.runs.set(run.taskId, { ...run, ask: undefined, answer: undefined, reminded: undefined })
@@ -4893,12 +4984,32 @@ export class Channels {
         : []
     const { files, dropped } = this.workFiles(run, step ?? null, list(args.files, 50, 300))
     const done: NonNullable<TaskRun['done']> = { summary: summary.slice(0, 2000), files }
+    const headline = typeof args.headline === 'string' ? args.headline.trim().slice(0, 200) : ''
+    if (headline) done.headline = headline
     const points = list(args.points, 8, 300)
     if (points.length) done.points = points
     const open = list(args.open, 10, 300)
     if (open.length) done.open = open
-    const decide = list(args.decide, 6, 300)
+    const decideRaw = Array.isArray(args.decide) ? args.decide.slice(0, 6) : []
+    const decide: string[] = []
+    const parsedDecisions = []
+    for (const item of decideRaw) {
+      if (typeof item === 'string' && item.trim()) decide.push(item.trim().slice(0, 300))
+      const parsed = parseDecideItem(item)
+      if (parsed) {
+        if (typeof item !== 'string') decide.push(parsed.q)
+        parsedDecisions.push(parsed)
+      }
+    }
     if (decide.length) done.decide = decide
+    const explicitDecisions = Array.isArray(args.decisions)
+      ? args.decisions.slice(0, 6).flatMap(x => {
+          const p = parseDecideItem(x)
+          return p ? [p] : []
+        })
+      : []
+    const decisions = explicitDecisions.length ? explicitDecisions : parsedDecisions
+    if (decisions.some(d => d.options.length > 0)) done.decisions = decisions
     if (step?.kind === 'review') {
       if (args.verdict !== 'pass' && args.verdict !== 'reject')
         throw new Error('审查步骤要写 verdict：pass（通过）或 reject（打回）')
@@ -5981,6 +6092,31 @@ export class Channels {
           })
         }
         await this.threadNote(c.id, step.taskId, SELF_ID, text)
+        break
+      }
+      case 'decide': {
+        const step = f.steps.find(s => s.id === a.stepId)
+        if (!step?.result) throw new Error('这一步还没有交付')
+        const choice = typeof a.choice === 'string' ? a.choice.trim().slice(0, 300) : ''
+        if (!choice) throw new Error('选择不能为空')
+        const list = normalizeDecisions(step.result)
+        const idx = typeof a.index === 'number' && Number.isInteger(a.index) ? a.index : -1
+        if (idx < 0 || idx >= list.length) throw new Error('这一项不存在')
+        const q = list[idx].q
+        const decisions = list.map((d, j) => (j === idx ? { ...d, answer: choice } : d))
+        this.updateFlow(channelId, messageId, x => ({
+          ...withStep(x, step.id, { result: { ...step.result!, decisions } }),
+          brief: {
+            goal: x.brief?.goal ?? '',
+            open: x.brief?.open ?? [],
+            facts: [...(x.brief?.facts ?? []), { k: q.slice(0, 80), v: choice.slice(0, 500), by: SELF_ID }].slice(-20),
+          },
+        }))
+        break
+      }
+      case 'land': {
+        if (f.status !== 'done' || !f.land || f.land.status === 'merged') throw new Error('这个流程现在不用合并')
+        await this.landFlow(channelId, messageId, true)
         break
       }
       case 'removeStep': {

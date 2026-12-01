@@ -1,5 +1,5 @@
 // 流程模板（docs/ui/channels-pipeline.md）：拟计划的成员只挑模板、填几个空，步骤由软件按模板生成，
-// 省掉模型从头画依赖图的输出。三种：小改（直接改）、标准（调研 → 改）、大活（并行调研 → 汇总 → 并行改）。
+// 省掉模型从头画依赖图的输出。三种：简单（直接修改）、标准（调研 → 修改）、复杂（并行调研 → 汇总 → 并行修改）。
 // 汇总不再派一步：交付报告由软件拼；检查由软件跑；审查是可选的（软件按改动大小决定叫不叫，见 reviewSkippable）
 import type { FlowStepInput, FlowTemplate, FlowTemplateFill } from '../types/channels'
 import { FLOW_MAX_STEPS } from './flowEdit'
@@ -12,9 +12,9 @@ const REVIEW_TITLE = '审查：'
 
 /**
  * 按模板把填好的空展开成草稿步骤（id 按顺序 s1、s2……）。
- * - 小改：只有修改步，互不依赖。
+ * - 简单：只有修改步，互不依赖。
  * - 标准：一个调研步（第一个调研问题）→ 修改步。
- * - 大活：调研步并行 → 主 Agent 写改动说明 → 修改步。只有一个调研步时省掉改动说明，调研结论直接交给修改。
+ * - 复杂：调研步并行 → 主 Agent 写改动说明 → 修改步。只有一个调研步时省掉改动说明，调研结论直接交给修改。
  * 有审核人时每个修改步后面挂一步可选的审查。超过步数上限抛错
  */
 export function expandTemplate(template: FlowTemplate, fill: FlowTemplateFill): FlowStepInput[] {

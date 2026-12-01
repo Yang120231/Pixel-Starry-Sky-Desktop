@@ -1055,6 +1055,27 @@ export const channelMessages = {
     zh: '{path} 有你自己没提交的改动，没带进副本；副本基于最近一次提交',
     en: '{path} has uncommitted changes of yours; they were not copied, the copies start from the latest commit',
   },
+  'channels.flow.land.copy': {
+    zh: '{path} 有你自己没提交的改动：汇合改在分支 {branch} 上做，你的改动不受影响；流程做完后再合并回主目录',
+    en: '{path} has uncommitted changes of yours, so the steps are merged on branch {branch} instead; your changes are left alone and it is merged back when the flow finishes',
+  },
+  'channels.flow.land.pending': {
+    zh: '成果在分支 {branch}；{path} 还有你自己没提交的改动，提交或收起后点合并',
+    en: 'The result is on branch {branch}; {path} still has uncommitted changes of yours. Commit or stash them, then merge',
+  },
+  'channels.flow.land.conflict': {
+    zh: '分支 {branch} 合并回 {path} 有冲突：{files}',
+    en: 'Merging branch {branch} into {path} conflicts: {files}',
+  },
+  'channels.flow.land.failed': {
+    zh: '分支 {branch} 没合并回主目录：{error}',
+    en: 'Branch {branch} was not merged back: {error}',
+  },
+  'channels.flow.land.merged': {
+    zh: '分支 {branch} 已合并回 {path}（{commit}）',
+    en: 'Branch {branch} was merged into {path} ({commit})',
+  },
+  'channels.flow.land.merge': { zh: '合并回主目录', en: 'Merge back' },
   'channels.flow.planFailed': {
     zh: '拟计划没做完，这份提案已关掉；要的话重新发一次',
     en: 'Planning did not finish, so this proposal was closed. Send the request again if needed',

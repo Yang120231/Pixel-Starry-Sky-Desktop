@@ -516,16 +516,28 @@ export type FlowStepKind = 'work' | 'review' | 'summary'
 /** 流程里一步的临时设置（第 20 项）：不写的跟随成员 */
 export type FlowStepSettings = Partial<Pick<SessionSettings, 'model' | 'effort' | 'fast' | 'ultracode'>>
 
+/** 一步交付里要用户拍板的一件事：问题、按钮选项、AI 建议哪项、用户已选的答案 */
+export interface FlowDecision {
+  q: string
+  options: string[]
+  suggested?: number
+  answer?: string
+}
+
 /** 一步交付的内容（task_done） */
 export interface FlowResult {
   summary: string
+  /** 一句话交付摘要（交付气泡上只露这一句）；不填时用 summary */
+  headline?: string
   /** 要点，一条一句（task_done 的 points）；细节多时 summary 只写一两句，展开的放这里 */
   points?: string[]
   files: string[]
   /** 还没做完、没验证到的（task_done 的 open） */
   open?: string[]
-  /** 要用户拍板的事（task_done 的 decide），回执上排在「没做完」前面 */
+  /** 要用户拍板的事（task_done 的 decide），回执上带按钮 */
   decide?: string[]
+  /** 结构化的待拍板项（带选项按钮和已选答案）；旧数据只有 decide 时由前端按文本解析 */
+  decisions?: FlowDecision[]
   /** 审查步骤：通过 / 打回 */
   verdict?: 'pass' | 'reject'
   issues?: string[]
@@ -552,6 +564,8 @@ export interface FlowStep {
   gate?: boolean
   /** 这一步用的 Git 副本（第 11 项，并行时才建）；分支名给汇合步骤合并用 */
   copy?: { id: string; branch: string; path: string } | null
+  /** 汇合步骤因为主目录有你自己没提交的改动，改在副本里合并：要合并的那几步（步骤 id）；copy 是汇合副本 */
+  mergeFrom?: string[]
   /** 汇合步骤：要合并的分支里，两步以上都改了的文件（steps 是步骤 id），最多 20 个 */
   overlap?: { path: string; steps: string[] }[]
   /** 这一步跑过的轮次（`会话 id:轮次 id`，§10.1），按它从用量记录里算这一步的 token 和花费；流程只有本机成员，不带机器前缀 */
@@ -572,7 +586,7 @@ export interface FlowStep {
 
 export type FlowStepRole = 'research' | 'brief' | 'change'
 
-/** 流程模板：小改（直接改）、标准（调研 → 改）、大活（并行调研 → 汇总 → 并行改） */
+/** 流程模板：简单（直接修改）、标准（调研 → 修改）、复杂（并行调研 → 汇总 → 并行修改） */
 export type FlowTemplate = 'small' | 'std' | 'big'
 
 /** 拟计划的成员按模板填的空（成员都换成了 id）；换模板时软件按它重新展开步骤 */
@@ -648,6 +662,17 @@ export interface FlowBrief {
   open: { q: string; required: boolean }[]
 }
 
+export interface FlowLand {
+  status: 'pending' | 'merged' | 'conflict' | 'failed'
+  branch: string
+  /** 主目录路径（显示用） */
+  path: string
+  projectId: string
+  files?: string[]
+  error?: string
+  commit?: string
+}
+
 /** 流程（docs/ui/channels-pipeline.md §4）：挂在一条文字消息上 */
 export interface ChannelFlow {
   title: string
@@ -657,6 +682,11 @@ export interface ChannelFlow {
   paused?: { reason: FlowPause; stepId: string; limit?: 'rounds' | 'time' | 'cost'; path?: string } | null
   /** 从主目录分副本时主目录有你自己没提交的改动（项目路径）：没带进副本，流程卡上提示一次，不停下 */
   wip?: string | null
+  /**
+   * 汇合改在副本里做了：流程做完后把这个分支压成一个提交合并回主目录。pending 还没合（主目录有改动、没试过），
+   * merged 合进去了，conflict 和主目录冲突（files），failed 别的原因（error）
+   */
+  land?: FlowLand | null
   steps: FlowStep[]
   /** 审查最多打回几次，超了停下 */
   maxRejects: number
@@ -736,8 +766,12 @@ export type FlowAction =
   | { type: 'replan'; messageId: string; memberId: string; settings?: FlowStepSettings | null }
   /** 回答一步用 user_ask 问你的问题 */
   | { type: 'answer'; messageId: string; stepId: string; text: string }
+  /** 在交付消息上点按钮拍板（task_done 的 decide / decisions） */
+  | { type: 'decide'; messageId: string; stepId: string; index: number; choice: string }
   /** 开工后删一步还没开始的：依赖它的改接它的上游，审它的一起删（shared/channels/flowEdit.ts） */
   | { type: 'removeStep'; messageId: string; stepId: string }
+  /** 汇合在副本里做的流程做完后：把汇合分支合并回主目录（自动合不进去时点） */
+  | { type: 'land'; messageId: string }
 
 /** 系统消息（主动提醒、每日简报）的作者 */
 export const SYSTEM_AUTHOR = 'system'

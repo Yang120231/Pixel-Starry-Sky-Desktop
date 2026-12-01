@@ -125,10 +125,12 @@ export function MessageBody({
   message,
   task,
   membersById,
+  fade = 'from-surface',
 }: {
   message: ChannelTextMessage
   task: ChannelTask
   membersById: ReadonlyMap<string, ChannelMember>
+  fade?: string
 }) {
   if (message.format !== 'markdown')
     return <p className="break-words whitespace-pre-wrap text-fg-body">{message.text}</p>
@@ -136,7 +138,7 @@ export function MessageBody({
     <MarkdownBubble
       where={messageWorkspace(message, new Map([[task.id, task]]), membersById)}
       text={message.text}
-      fade="from-surface"
+      fade={fade}
     />
   )
 }
