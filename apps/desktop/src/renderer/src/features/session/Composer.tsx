@@ -207,6 +207,19 @@ export function Composer({
   const [draggingImages, setDraggingImages] = useState(false)
   /** 焦点在输入框卡片里（docs/ui/composer-grow.md）：收着 / 展开看它 */
   const [focused, setFocused] = useState(false)
+  const shellRef = useRef<HTMLDivElement>(null)
+  // 焦点没去别的控件（点了弹层里不能聚焦的地方、切到别的窗口）时 blur 拿不到去向：不在 blur 里收，
+  // 改成按下鼠标时看点在哪——点在卡片和它的弹层以外才收（ChatGPT 风格收起会藏掉弹层的按钮，弹层就没了位置）
+  useEffect(() => {
+    if (!focused) return
+    const onDown = (e: PointerEvent): void => {
+      const target = e.target as Element | null
+      if (!target || shellRef.current?.contains(target) || target.closest?.(POPUP)) return
+      setFocused(false)
+    }
+    document.addEventListener('pointerdown', onDown, true)
+    return () => document.removeEventListener('pointerdown', onDown, true)
+  }, [focused])
   const fileInput = useRef<HTMLInputElement>(null)
   const [text, setText] = useComposerDraft(key)
   const optimizer = usePromptOptimize({ text, setText, sessionId: live?.sessionId ?? null })
@@ -1115,11 +1128,12 @@ export function Composer({
         data-composer-collapsed={collapsed || undefined}
         style={chatgpt ? artStyle : undefined}
         className={cn('composer-shell relative', chatgpt && CARD_STYLE)}
+        ref={shellRef}
         onFocus={() => setFocused(true)}
         onBlur={e => {
           const next = e.relatedTarget as HTMLElement | null
-          // 焦点还在卡片里，或者去了卡片弹出的菜单 / 对话框：不算离开
-          if (next && (e.currentTarget.contains(next) || next.closest(POPUP))) return
+          // 焦点去了卡片外面别的控件（Tab 出去、点了别的输入框）才收；还在卡片里、去了它的弹层、去向不明的不在这里收
+          if (!next || e.currentTarget.contains(next) || next.closest(POPUP)) return
           setFocused(false)
         }}
       >
