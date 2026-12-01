@@ -1,6 +1,6 @@
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr, translateMessage } from '../../i18n/core'
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState } from 'react'
 import {
   Archive,
   ArrowLeftRight,
@@ -29,6 +29,7 @@ import { Avatar, Button, cn, CountBadge, IconButton, Spinner, useToast } from '@
 import { ActionMenu, type MenuAction } from '@/ui/ActionMenu'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
 import { SidebarEmpty } from '@/features/sidebar/SidebarSection'
+import { FlowSessions } from './FlowSessions'
 import { useAccount } from '@/features/account'
 import type { AgentMember, Channel, ChannelMember } from '@/data/types'
 import type { PendingInvite, TeamInfo } from '../../../../shared/types/channels'
@@ -37,7 +38,7 @@ import { useNeeds } from './needs'
 import { unreadInbox } from './teamInboxModel'
 import { SavePresetDialog } from './ChannelPresets'
 import { MemberAvatar } from './ChannelMessage'
-import { channelLoad, memberLoad } from './model'
+import { channelLoad } from './model'
 import { ChannelDialog } from './ChannelDialogs'
 import { AgentsDialog } from '@/features/settings/AgentsSection'
 import { TeamSettingsDialog } from './TeamDialog'
@@ -102,6 +103,7 @@ function ChannelRow({
   useI18n()
   // 只有带 load 的（本机）频道显示；团队频道用全局状态会把别的频道的活算进来
   const busy = channel.load ? channelLoad(channel, members) : { running: 0, queued: 0 }
+  const agents = members.filter((m): m is AgentMember => m.kind === 'agent')
   const label = [
     channel.name,
     busy.running > 0 ? tr('channels.list.busyLabel', { count: busy.running }) : '',
@@ -137,6 +139,19 @@ function ChannelRow({
         <span className={cn('min-w-0 flex-1 truncate', channel.unread > 0 && 'font-medium text-fg')}>
           {channel.name}
         </span>
+        {/* 选中的频道行尾露出成员头像（最多 3 个叠着），代替原来展开的成员行 */}
+        {selected && agents.length > 0 && (
+          <span className="flex shrink-0 items-center pl-0.5">
+            {agents.slice(0, 3).map((m, i) => (
+              <MemberAvatar
+                key={m.id}
+                member={m}
+                size={16}
+                className={cn('ring-2 ring-accent-soft', i > 0 && '-ml-1')}
+              />
+            ))}
+          </span>
+        )}
         {!selected && busy.running > 0 && (
           <span className="flex shrink-0 items-center gap-1 text-label text-accent-fg">
             <Spinner size={11} className="text-accent-fg" mono />
@@ -164,85 +179,6 @@ function ChannelRow({
           }}
         />
       )}
-    </div>
-  )
-}
-
-/** 选中频道下面的 AI 成员（channels-side-panels §4.4）：头像、名字、在这个频道里的状态；有会话的点了打开 */
-function AgentRows({
-  channel,
-  agents,
-  onOpenSession,
-  onMention,
-}: {
-  channel: Channel
-  agents: readonly AgentMember[]
-  onOpenSession: (sessionId: string) => void
-  /** 悬停时行尾的 @：把它写进输入框（docs/ui/channels-unify.md §2） */
-  onMention?: (member: AgentMember) => void
-}) {
-  useI18n()
-  if (agents.length === 0) return null
-  return (
-    <div className="mt-px mb-1 ml-[18px] flex flex-col gap-px border-l border-line-subtle pl-2">
-      {agents.map(m => {
-        const load = memberLoad(channel, m)
-        const state: ReactNode =
-          load.state === 'running' ? (
-            <span className="flex items-center gap-1 text-accent-fg">
-              <Spinner size={11} className="text-accent-fg" mono />
-              {load.queued > 0 ? `+${load.queued}` : tr('channels.list.agentRunning')}
-            </span>
-          ) : load.state === 'waiting' ? (
-            <span className="text-warn">{tr('channels.status.waiting')}</span>
-          ) : load.state === 'queued' ? (
-            tr('channels.list.agentQueued', { count: load.queued })
-          ) : (
-            tr(load.state === 'offline' ? 'channels.status.offline' : 'channels.status.idle')
-          )
-        const sessionId = m.mine === false ? null : (m.sessionId ?? m.boundSession?.id ?? null)
-        const content = (
-          <>
-            <MemberAvatar member={m} size={16} />
-            <span className="min-w-0 flex-1 truncate">{m.name}</span>
-            <span className="shrink-0 text-label text-fg-faint">{state}</span>
-          </>
-        )
-        const row =
-          'flex h-[26px] w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-meta text-fg-secondary'
-        // 别人的「只有我」的成员 @ 了只当文字，不给 @
-        const at = onMention && !(m.mine === false && m.policy === 'owner')
-        const pad = at && 'group-hover/agent:pr-8 group-focus-within/agent:pr-8'
-        return (
-          <div key={m.id} className="group/agent relative">
-            {sessionId ? (
-              <button
-                type="button"
-                title={tr('channels.list.openAgentSession', { name: m.name })}
-                onClick={() => onOpenSession(sessionId)}
-                className={cn(row, pad, 'hover:bg-hover')}
-              >
-                {content}
-              </button>
-            ) : (
-              <div title={tr('channels.list.noAgentSession', { name: m.name })} className={cn(row, pad)}>
-                {content}
-              </div>
-            )}
-            {at && (
-              <IconButton
-                icon={AtSign}
-                label={tr('unify.mention', { name: m.name })}
-                size={22}
-                iconSize={13}
-                data-mention-agent={m.id}
-                className="absolute top-0.5 right-1 opacity-0 group-hover/agent:opacity-100 focus-visible:opacity-100"
-                onClick={() => onMention(m)}
-              />
-            )}
-          </div>
-        )
-      })}
     </div>
   )
 }
@@ -489,19 +425,16 @@ export function ChannelList({
   channels,
   selectedId,
   onSelect,
-  onOpenSession,
   agents,
-  onMention,
+  onOpenSession,
 }: {
   channels: readonly Channel[]
+  /** 当前频道流程里的子对话：点了打开会话（只有本机频道） */
+  onOpenSession?: (sessionId: string) => void
   /** 新建频道时可以一起加进来的 AI 成员 */
   agents: readonly AgentMember[]
   selectedId: string
   onSelect: (id: string) => void
-  /** 点选中频道下面的 AI 成员：打开它的会话 */
-  onOpenSession: (sessionId: string) => void
-  /** 选中频道下面 AI 成员行尾的 @；没有时不出（归档的频道、观察者） */
-  onMention?: (member: AgentMember) => void
 }) {
   useI18n()
   const toast = useToast()
@@ -724,36 +657,25 @@ export function ChannelList({
                   {section.channels.length === 0 && !searching && team && (
                     <SidebarEmpty>{tr('team.section.empty')}</SidebarEmpty>
                   )}
-                  {rows.map(c => {
-                    const own = members.filter(m => c.memberIds.includes(m.id))
-                    // 搜索时、归档的不列成员；分组收起时 rows 里只剩归档的那个，也就不列了
-                    const listAgents = c.id === selectedId && !searching && !c.archivedAt
-                    return (
-                      <div key={c.id} className="flex shrink-0 flex-col">
-                        <ChannelRow
-                          channel={c}
-                          members={own}
-                          selected={c.id === selectedId}
-                          onSelect={() => onSelect(c.id)}
-                          onMenu={channelsLive ? (x, y) => setChannelMenu({ x, y, channel: c }) : undefined}
-                        />
-                        {listAgents && (
-                          <AgentRows
-                            channel={c}
-                            agents={own.filter((m): m is AgentMember => m.kind === 'agent')}
-                            onOpenSession={onOpenSession}
-                            onMention={onMention}
-                          />
-                        )}
-                      </div>
-                    )
-                  })}
+                  {rows.map(c => (
+                    <ChannelRow
+                      key={c.id}
+                      channel={c}
+                      members={members.filter(m => c.memberIds.includes(m.id))}
+                      selected={c.id === selectedId}
+                      onSelect={() => onSelect(c.id)}
+                      onMenu={channelsLive ? (x, y) => setChannelMenu({ x, y, channel: c }) : undefined}
+                    />
+                  ))}
                 </div>
               )}
             </section>
           )
         })}
         {sections.length === 0 && <SidebarEmpty>{tr('channels.searchEmpty')}</SidebarEmpty>}
+        {!searching && onOpenSession && channels.some(c => c.id === selectedId && c.scope === 'local') && (
+          <FlowSessions channelId={selectedId} onOpenSession={onOpenSession} />
+        )}
         {searching && <MessageHits query={query} channels={channels} names={names} />}
         {!searching && teamUi && connection === 'signed-out' && (
           <div className="mt-2 flex flex-col items-start gap-2 rounded-lg px-2.5 py-2 text-meta text-fg-faint">

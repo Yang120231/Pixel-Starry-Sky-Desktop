@@ -161,13 +161,7 @@ export function ChannelsPage({
       <div className="@container absolute inset-0 flex min-w-0" data-channels-page>
         {/* 团队可用时列表留着：邀请卡、登录提示、新建团队都在列表里（docs/multica-learn.md §13） */}
         {connection !== 'unavailable' && (
-          <ChannelList
-            channels={channels}
-            selectedId=""
-            onSelect={selectChannel}
-            onOpenSession={openSession}
-            agents={agents}
-          />
+          <ChannelList channels={channels} selectedId="" onSelect={selectChannel} agents={agents} />
         )}
         <ChannelsEmpty agents={agents} teams={connection !== 'unavailable'} />
       </div>
@@ -249,9 +243,8 @@ export function ChannelsPage({
         channels={channels}
         selectedId={host?.id ?? channel.id}
         onSelect={selectChannel}
-        onOpenSession={openSession}
         agents={agents}
-        onMention={mentionMember}
+        onOpenSession={openSession}
       />
       {needsOpen ? (
         overview === 'doing' ? (
@@ -277,6 +270,15 @@ export function ChannelsPage({
               setTabOf({ id: team.id, tab: next })
             }}
             openTasks={host ? 0 : openTaskCount(messages)}
+            members={host ? undefined : channelMembers}
+            membersShown={membersShown}
+            onMention={mentionMember}
+            onOpenSession={openSession}
+            allMembers={members}
+            archived={archived}
+            onOpenPanel={() => {
+              if (!membersShown) onToggleMembers()
+            }}
             onShare={!host && !archived && connection !== 'unavailable' ? () => setSharing('share') : undefined}
             onUnshare={host ? undefined : () => setSharing('unshare')}
             side={
@@ -313,6 +315,7 @@ export function ChannelsPage({
               channel={channel}
               messages={messages}
               members={members}
+              channelMembers={channelMembers}
               more={!!moreMap[channel.id]}
               onLoadOlder={loadOlder}
               channelMembers={channelMembers}
