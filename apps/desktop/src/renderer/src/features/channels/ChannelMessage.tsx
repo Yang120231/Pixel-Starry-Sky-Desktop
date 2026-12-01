@@ -120,6 +120,27 @@ function MarkdownBubble({
   )
 }
 
+/** 一条 AI 回复的正文（流程交付回执里的原话用）：Markdown、路径可点、长了折叠；workspace 按任务卡的会话认 */
+export function MessageBody({
+  message,
+  task,
+  membersById,
+}: {
+  message: ChannelTextMessage
+  task: ChannelTask
+  membersById: ReadonlyMap<string, ChannelMember>
+}) {
+  if (message.format !== 'markdown')
+    return <p className="break-words whitespace-pre-wrap text-fg-body">{message.text}</p>
+  return (
+    <MarkdownBubble
+      where={messageWorkspace(message, new Map([[task.id, task]]), membersById)}
+      text={message.text}
+      fade="from-surface"
+    />
+  )
+}
+
 /** 可以被引用的消息：普通消息和任务卡 */
 export type Quotable = ChannelTextMessage | ChannelTask
 
@@ -163,13 +184,15 @@ function Folded({ text, fade = 'from-surface' }: { text: string; fade?: string }
   )
 }
 
-/** 气泡上方的作者行：名字、（你）、AI 标签、模型 · 机器；时间在分隔线和悬停里 */
-export function AuthorLine({ member }: { member: ChannelMember | undefined }) {
+/** 消息头：名字、AI 标记、时间；额度 / 模型 / 机器收在名字的悬停提示里，不挤在头上 */
+export function AuthorLine({ member, at }: { member: ChannelMember | undefined; at?: number }) {
   useI18n()
   const meta = agentMeta(member)
   return (
     <div className="flex max-w-full min-w-0 items-baseline gap-1.5 px-1 pb-0.5">
-      <span className="shrink-0 truncate text-meta font-medium text-fg-secondary">{member?.name ?? '?'}</span>
+      <span title={meta ?? undefined} className="shrink-0 truncate text-meta font-medium text-fg-secondary">
+        {member?.name ?? '?'}
+      </span>
       {member?.kind === 'human' && member.you && (
         <span className="shrink-0 text-meta text-fg-muted">{tr('channels.youSuffix')}</span>
       )}
@@ -183,10 +206,10 @@ export function AuthorLine({ member }: { member: ChannelMember | undefined }) {
           · {tr('team.panel.agentOf', { owner: member.ownerName })}
         </span>
       )}
-      {meta && (
-        <span title={meta} className="min-w-0 truncate text-meta text-fg-faint">
-          {meta}
-        </span>
+      {at !== undefined && (
+        <time dateTime={new Date(at).toISOString()} className="shrink-0 text-meta text-fg-faint tabular-nums">
+          {formatClock(at)}
+        </time>
       )}
     </div>
   )
@@ -613,7 +636,7 @@ export function MessageGroup({
                 highlight === m.id && 'search-hit rounded-2xl',
               )}
             >
-              {first && !mine && <AuthorLine member={author} />}
+              {first && !mine && <AuthorLine member={author} at={m.at} />}
               {m.replyToId && (
                 <QuoteBlock
                   quoted={quoted}
@@ -626,12 +649,15 @@ export function MessageGroup({
               {body && (
                 <div className={cn('flex max-w-full min-w-0 items-end gap-1.5', mine && 'flex-row-reverse')}>
                   {body}
-                  <time
-                    dateTime={new Date(m.at).toISOString()}
-                    className="invisible shrink-0 pb-1 text-[10px] leading-4 text-fg-faint tabular-nums group-hover/message:visible"
-                  >
-                    {formatClock(m.at)}
-                  </time>
+                  {/* 头上已经写了时间的（别人的第一条）不再在气泡旁边写一遍 */}
+                  {!(first && !mine) && (
+                    <time
+                      dateTime={new Date(m.at).toISOString()}
+                      className="invisible shrink-0 pb-1 text-[10px] leading-4 text-fg-faint tabular-nums group-hover/message:visible"
+                    >
+                      {formatClock(m.at)}
+                    </time>
+                  )}
                 </div>
               )}
               {m.alert && <AlertButtons message={m} readOnly={proposalsReadOnly} />}

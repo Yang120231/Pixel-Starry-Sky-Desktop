@@ -315,6 +315,7 @@ export function ChannelsPage({
               members={members}
               more={!!moreMap[channel.id]}
               onLoadOlder={loadOlder}
+              channelMembers={channelMembers}
               taskActions={taskActions}
             />
           ) : (

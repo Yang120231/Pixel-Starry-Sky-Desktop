@@ -14,9 +14,8 @@ export function plannerLead(message: ChannelTextMessage, part: FlowPart): string
   const questions = flow.questions ?? []
   if (part === 'questions') return tr('channels.plan.leadAsk', { n: questions.length })
   if (flow.status !== 'draft') return null
-  return questions.some(q => !q.answer)
-    ? tr('channels.plan.leadAsk', { n: questions.length })
-    : tr('channels.plan.leadDraft')
+  // 出了草稿不再说开场白：卡上第一句就是汇报
+  return questions.some(q => !q.answer) ? tr('channels.plan.leadAsk', { n: questions.length }) : null
 }
 
 /** 「软件已读取计划 · 原始回复」：点开看拟计划的成员原样的回复 */
@@ -67,12 +66,13 @@ export function PlannerRow({
       <div className="w-7 shrink-0 pt-0.5">
         <MemberAvatar member={planner} />
       </div>
-      <div className="flex max-w-[min(calc(100%_-_38px),760px)] min-w-0 flex-1 flex-col items-start gap-1.5">
+      {/* 列宽不封顶：流程画布要横着排几列，占满对话栏；文字气泡自己限宽 */}
+      <div className="flex max-w-[calc(100%_-_38px)] min-w-0 flex-1 flex-col items-start gap-1.5">
         <AuthorLine member={planner} />
         {lead && (
           <div
             data-bubble
-            className="-mt-1 max-w-full min-w-0 rounded-2xl rounded-tl-md bg-subtle px-3 py-1.5 text-prose break-words whitespace-pre-wrap text-fg-body"
+            className="-mt-1 max-w-[min(100%,760px)] min-w-0 rounded-2xl rounded-tl-md bg-subtle px-3 py-1.5 text-prose break-words whitespace-pre-wrap text-fg-body"
           >
             {lead}
           </div>
