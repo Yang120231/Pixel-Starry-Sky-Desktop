@@ -60,6 +60,12 @@ createInterface({ input: process.stdin }).on('line', line => {
   if (text.includes('switch:')) { mode = text.split('switch:')[1]; upd({ sessionUpdate: 'current_mode_update', currentModeId: mode }); return end() }
   if (text.includes('slow') || (text === '/compact' && process.env.FAKE_SLOW_COMPACT)) { cancelTurn = () => end('cancelled'); return }
   if (text.includes('err')) { upd({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '\\n⚠ agent executor error: Error 404 no model\\n' } }); return end() }
+  if (text.includes('→')) {
+    // 真实 agy：回答发回去后再报一次那个提问调用（带着原来的问题）
+    upd({ sessionUpdate: 'tool_call_update', toolCallId: 'q1', name: 'ask_question', kind: 'other', rawInput: { questions: [{ question: 'Red or blue?', options: ['Red', 'Blue'] }] }, status: 'completed' })
+    upd({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'OK blue' } })
+    return end()
+  }
   if (text.includes('ask')) {
     const call = { toolCallId: 'q1', name: 'ask_question', kind: 'other', title: 'Run ask_question', rawInput: { questions: [{ question: 'Red or blue?', options: ['(Recommended) Red', 'Blue'], is_multi_select: false }] } }
     upd({ sessionUpdate: 'tool_call', ...call, status: 'in_progress' })
@@ -277,6 +283,11 @@ describe('Antigravity 会话（假 agy）', () => {
       .filter(m => m.method === 'session/prompt')
       .map(m => m.params.prompt[0].text)
     expect(prompts).toEqual(['ask me', 'Red or blue?\n→ Blue'])
+    // 回答后 agy 再报一次提问调用：不再弹卡片，之后的回复照常显示
+    expect(t.events.filter(e => e.type === 'approval_request')).toHaveLength(1)
+    expect(
+      t.events.some(e => e.type === 'item_completed' && e.item.kind === 'assistant' && e.item.text === 'OK blue'),
+    ).toBe(true)
     await t.session.close()
   })
 

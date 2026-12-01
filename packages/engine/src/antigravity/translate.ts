@@ -320,7 +320,10 @@ export class AgyTranslator {
 
   /** ask_question：记下问题交给会话弹卡片，条目显示成一行「提问」，等回答时再收尾 */
   private askQuestion(callId: string, u: Msg): Item {
-    const id = this.tools.get(callId)?.id ?? 'ag-tool-' + callId
+    const prev = this.tools.get(callId)
+    // 回答发回去后 agy 还会再报一次这个调用：已经回答过的不再当新问题（不然卡片再弹一次，之后的回复文字也被藏起来）
+    if (prev?.kind === 'tool' && prev.status === 'completed') return prev
+    const id = prev?.id ?? 'ag-tool-' + callId
     const questions = agyQuestions(u.rawInput ?? u.args)
     const item: Item = {
       kind: 'tool',
