@@ -14,6 +14,7 @@ import { ChannelTimeline } from './ChannelTimeline'
 import { ChannelComposer } from './ChannelComposer'
 import { LeadHint } from './LeadHint'
 import { ChannelMembers } from './ChannelMembers'
+import { ChannelDetails, DETAILS_WIDTH } from './ChannelDetails'
 import { ChannelsEmpty } from './ChannelsEmpty'
 import { ThreadPanel } from './ThreadPanel'
 import { NeedsView } from './NeedsView'
@@ -25,7 +26,7 @@ import { ShareChannelDialog, UnshareChannelDialog } from './ShareDialogs'
 import { canDispatch, hasThreads, myRole, sideHost } from './teamModel'
 import { channelDraftKey } from './draftKey'
 import { appendComposerInline } from '@/features/engine/drafts'
-import { AgentDialog, ChannelDialog } from './ChannelDialogs'
+import { AgentDialog } from './ChannelDialogs'
 import { addableAgents } from './model'
 import { pinTarget, SLASH_IDS, type SlashId } from './slash'
 import { useAppMode } from '@/features/coding/mode'
@@ -83,7 +84,6 @@ export function ChannelsPage({
 }) {
   useI18n()
   const composer = useRef<HTMLTextAreaElement>(null)
-  const [settingsOpen, setSettingsOpen] = useState(false)
   const [sharing, setSharing] = useState<'share' | 'unshare' | null>(null)
   const [addingAgent, setAddingAgent] = useState(false)
   const toast = useToast()
@@ -96,6 +96,15 @@ export function ChannelsPage({
   const needsOpen = useChannels(s => s.needsOpen)
   const overview = useChannels(s => s.overview)
   const focus = useChannels(s => s.focus)
+  const detailsRequest = useChannels(s => s.detailsRequest)
+  // 新建频道后、点频道开头的快捷入口：打开详情栏（docs/ui/channel-workspace.md §3）
+  const seenRequest = useRef(detailsRequest.n)
+  useEffect(() => {
+    if (detailsRequest.n === seenRequest.current) return
+    seenRequest.current = detailsRequest.n
+    if (!membersShown) onToggleMembers()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只跟着请求次数走
+  }, [detailsRequest.n])
   // 「消息 / 任务」（docs/ui/channels-unify.md §2）：按频道记，换频道回到消息；要跳到某条消息时也回到消息
   const [tabOf, setTabOf] = useState<{ id: string; tab: ChannelTab } | null>(null)
   useEffect(() => {
@@ -212,7 +221,7 @@ export function ChannelsPage({
       if (!target) throw new Error(tr('channels.slash.nothingToPin'))
       if (channel.pinned?.includes(target)) throw new Error(tr('channels.slash.pinned'))
       await channelActions.pin(channel.id, target, true)
-    } else if (id === 'notify') setSettingsOpen(true)
+    } else if (id === 'notify') channelActions.requestDetails('flow')
     else if (id === 'members') {
       if (!membersShown) onToggleMembers()
     } else if (id === 'digest' && lead)
@@ -223,6 +232,8 @@ export function ChannelsPage({
     composer.current?.focus()
   }
   const tab: ChannelTab = tabOf?.id === channel.id && !focus ? tabOf.tab : 'messages'
+  // 本机频道右边是频道详情栏（docs/ui/channel-workspace.md §3）；团队频道还是成员面板
+  const localDetails = channel.scope === 'local' && !host
   // 把 @成员 写进输入框（docs/ui/channels-unify.md §2）：成员行上的 @、消息上的「派给 AI 成员」（name 为空只写一个 @，出成员菜单）
   const mention = (name: string) => {
     setTabOf(null)
@@ -323,7 +334,6 @@ export function ChannelsPage({
               channelMembers={channelMembers}
               more={!!moreMap[channel.id]}
               onLoadOlder={loadOlder}
-              channelMembers={channelMembers}
               taskActions={taskActions}
             />
           ) : (
@@ -381,7 +391,7 @@ export function ChannelsPage({
       )}
       <CollapsibleSlot
         open={!needsOpen && (membersShown || !!thread)}
-        width={thread ? THREAD_WIDTH : MEMBERS_WIDTH}
+        width={thread ? THREAD_WIDTH : localDetails ? DETAILS_WIDTH : MEMBERS_WIDTH}
         side="right"
       >
         {thread ? (
@@ -397,6 +407,16 @@ export function ChannelsPage({
             role={role}
             onClose={closeThread}
             width={THREAD_WIDTH}
+          />
+        ) : localDetails ? (
+          <ChannelDetails
+            key={channel.id}
+            channel={channel}
+            members={channelMembers}
+            allMembers={members}
+            section={detailsRequest}
+            onClose={closeMembers}
+            onOpenSession={openSession}
           />
         ) : (
           <ChannelMembers
@@ -418,7 +438,6 @@ export function ChannelsPage({
           onClose={() => setAddingAgent(false)}
         />
       )}
-      {settingsOpen && <ChannelDialog channel={channel} agents={[]} onClose={() => setSettingsOpen(false)} />}
       {sharing === 'share' && channel.scope === 'local' && (
         <ShareChannelDialog
           channel={channel}

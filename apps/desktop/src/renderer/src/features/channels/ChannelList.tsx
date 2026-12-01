@@ -1,6 +1,6 @@
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr, translateMessage } from '../../i18n/core'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Archive,
   ArrowLeftRight,
@@ -9,6 +9,8 @@ import {
   AtSign,
   Bot,
   ChevronDown,
+  Copy,
+  FolderOpen,
   CloudOff,
   Ellipsis,
   Hash,
@@ -19,13 +21,14 @@ import {
   Plus,
   Search,
   Settings,
+  Sparkles,
   Trash2,
   UserPlus,
   Users,
   Zap,
   type LucideIcon,
 } from 'lucide-react'
-import { Avatar, Button, cn, CountBadge, IconButton, Spinner, useToast } from '@/ui'
+import { Avatar, Button, cn, CountBadge, IconButton, Popover, Spinner, useToast } from '@/ui'
 import { ActionMenu, type MenuAction } from '@/ui/ActionMenu'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
 import { SidebarEmpty } from '@/features/sidebar/SidebarSection'
@@ -37,6 +40,9 @@ import { channelActions, channelsLive, selfMember, useChannels } from './store'
 import { useNeeds } from './needs'
 import { unreadInbox } from './teamInboxModel'
 import { SavePresetDialog } from './ChannelPresets'
+import { usePresets } from './presets'
+import { NewChannelDialog } from './NewChannelDialog'
+import { pickFolders } from '@/features/engine/store'
 import { MemberAvatar } from './ChannelMessage'
 import { channelLoad } from './model'
 import { ChannelDialog } from './ChannelDialogs'
@@ -469,7 +475,11 @@ export function ChannelList({
     return groupChannels(shown, teamUi ? teams : [], { searching: q.length > 0 })
   }, [channels, teams, teamUi, query])
   const [dialog, setDialog] = useState<
-    | { kind: 'channel'; teamId: string | null }
+    | {
+        kind: 'channel'
+        teamId: string | null
+        initial?: { presetId?: string; copyFrom?: string; folders?: string[] } | null
+      }
     | { kind: 'settings'; teamId: string; tab: 'members' | 'settings'; focusInvite?: boolean }
     | { kind: 'leave'; team: TeamInfo }
     | { kind: 'editChannel'; channel: Channel }
@@ -485,6 +495,28 @@ export function ChannelList({
   const [agentsOpen, setAgentsOpen] = useState(false)
 
   const createLocal = () => setDialog({ kind: 'channel', teamId: null })
+  // 频道页里 Ctrl+N 新建频道（docs/ui/channel-workspace.md §1）：输入框里也认，别的弹窗开着时不抢
+  const createRef = useRef(createLocal)
+  createRef.current = createLocal
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'n') return
+      if (document.querySelector('[role="dialog"][aria-modal="true"],[data-session-confirm]')) return
+      e.preventDefault()
+      createRef.current()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+  const presets = usePresets()
+  const [newMenu, setNewMenu] = useState(false)
+  const newMenuRef = useRef<HTMLButtonElement>(null)
+  const copyable = channels.filter(c => c.scope === 'local' && !c.sideOf && !c.archivedAt).slice(0, 5)
+  const fromFolder = async () => {
+    setNewMenu(false)
+    const paths = await pickFolders()
+    if (paths?.length) setDialog({ kind: 'channel', teamId: null, initial: { folders: paths } })
+  }
   const offlineTip =
     connection === 'offline'
       ? syncedAt
@@ -571,9 +603,13 @@ export function ChannelList({
         ? [{ label: tr('channels.channel.restore'), icon: ArchiveRestore, run: () => archive(false) }]
         : [
             {
-              label: tr('channels.channel.edit'),
+              label: tr('channels.detail.open'),
               icon: Pencil,
-              run: () => setDialog({ kind: 'editChannel', channel: c }),
+              // 本机频道的设置都在详情栏里（docs/ui/channel-workspace.md §3）
+              run: () => {
+                onSelect(c.id)
+                channelActions.requestDetails()
+              },
             },
             {
               label: tr('channels.channel.savePreset'),
@@ -698,14 +734,94 @@ export function ChannelList({
         )}
       </div>
       <div className="flex shrink-0 gap-1 border-t border-line-subtle p-2">
-        <button
-          type="button"
-          onClick={createLocal}
-          className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2.5 text-list text-fg-secondary hover:bg-hover"
+        {/* 拆分按钮：左边直接新建空白频道，右边 ⌄ 是别的建法 */}
+        <div className="flex h-8 min-w-0 flex-1 overflow-hidden rounded-md border border-line bg-surface">
+          <button
+            type="button"
+            data-new-channel-button=""
+            onClick={createLocal}
+            className="flex min-w-0 flex-1 items-center gap-2 px-2.5 text-list text-fg-secondary hover:bg-hover"
+          >
+            <Plus size={14} strokeWidth={1.5} className="shrink-0 text-fg-muted" />
+            <span className="truncate">{tr('channels.new')}</span>
+            <span className="ml-auto shrink-0 font-mono text-label text-fg-faint">Ctrl N</span>
+          </button>
+          <button
+            ref={newMenuRef}
+            type="button"
+            aria-label={tr('channels.create.more')}
+            aria-haspopup="menu"
+            aria-expanded={newMenu}
+            onClick={() => setNewMenu(v => !v)}
+            className="grid w-7 shrink-0 place-items-center border-l border-line text-fg-muted hover:bg-hover"
+          >
+            <ChevronDown size={13} />
+          </button>
+        </div>
+        <Popover
+          open={newMenu}
+          onClose={() => setNewMenu(false)}
+          anchor={newMenuRef}
+          side="top"
+          align="start"
+          className="w-[280px]"
+          role="menu"
         >
-          <Plus size={14} strokeWidth={1.5} className="shrink-0 text-fg-muted" />
-          <span className="truncate">{tr('channels.new')}</span>
-        </button>
+          <NewMenuItem
+            icon={Hash}
+            title={tr('channels.create.blank')}
+            sub={tr('channels.create.blankHint')}
+            onClick={() => {
+              setNewMenu(false)
+              createLocal()
+            }}
+          />
+          <NewMenuItem
+            icon={FolderOpen}
+            title={tr('channels.create.fromFolder')}
+            sub={tr('channels.create.fromFolderHint')}
+            onClick={() => void fromFolder()}
+          />
+          {copyable.length > 0 && (
+            <>
+              <div className="my-1 border-t border-line-subtle" />
+              <div className="px-2 pt-1 pb-0.5 text-label font-medium text-fg-faint">
+                {tr('channels.create.copyGroup')}
+              </div>
+              {copyable.map(c => (
+                <NewMenuItem
+                  key={c.id}
+                  icon={Copy}
+                  title={`#${c.name}`}
+                  onClick={() => {
+                    setNewMenu(false)
+                    setDialog({ kind: 'channel', teamId: null, initial: { copyFrom: c.id } })
+                  }}
+                />
+              ))}
+            </>
+          )}
+          {presets.items.length > 0 && (
+            <>
+              <div className="my-1 border-t border-line-subtle" />
+              <div className="px-2 pt-1 pb-0.5 text-label font-medium text-fg-faint">
+                {tr('channels.create.tplGroup')}
+              </div>
+              {presets.items.map(p => (
+                <NewMenuItem
+                  key={p.id}
+                  icon={Sparkles}
+                  title={p.name}
+                  sub={p.members?.map(m => m.config.name).join(tr('channels.composer.nameSep'))}
+                  onClick={() => {
+                    setNewMenu(false)
+                    setDialog({ kind: 'channel', teamId: null, initial: { presetId: p.id } })
+                  }}
+                />
+              ))}
+            </>
+          )}
+        </Popover>
         {channelsLive && (
           <IconButton
             icon={Bot}
@@ -737,7 +853,12 @@ export function ChannelList({
         />
       )}
       {dialog?.kind === 'channel' && (
-        <ChannelDialog channel={null} agents={agents} teamId={dialog.teamId} onClose={() => setDialog(null)} />
+        <NewChannelDialog
+          agents={agents}
+          teamId={dialog.teamId}
+          initial={dialog.initial}
+          onClose={() => setDialog(null)}
+        />
       )}
       {dialog?.kind === 'savePreset' && <SavePresetDialog channel={dialog.channel} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'share' && (
@@ -806,5 +927,33 @@ export function ChannelList({
         />
       )}
     </nav>
+  )
+}
+
+function NewMenuItem({
+  icon: Icon,
+  title,
+  sub,
+  onClick,
+}: {
+  icon: LucideIcon
+  title: string
+  sub?: string
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      data-menu-item=""
+      onClick={onClick}
+      className="flex w-full min-w-0 items-start gap-2.5 rounded-md px-2 py-1.5 text-left hover:bg-hover"
+    >
+      <Icon size={14} strokeWidth={1.5} className="mt-0.5 shrink-0 text-fg-muted" />
+      <span className="flex min-w-0 flex-col">
+        <span className="truncate text-ui text-fg">{title}</span>
+        {sub && <span className="truncate text-meta text-fg-muted">{sub}</span>}
+      </span>
+    </button>
   )
 }
