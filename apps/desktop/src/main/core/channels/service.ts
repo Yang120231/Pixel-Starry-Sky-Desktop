@@ -6857,6 +6857,11 @@ export class Channels {
       await this.deps.call('engine:interruptTurn', [run.sessionId, run.turnId])
       return
     }
+    // 流程这一轮结束了、在等后台子智能体（tracker 里 turnId 清空）：没有轮次可中断，直接停
+    if (action === 'stop' && run.started && !run.turnId) {
+      this.finish(run, { status: 'stopped' })
+      return
+    }
     if (!run.started && run.sessionId && run.clientMessageId) {
       await this.deps.call('engine:cancelQueued', [run.sessionId, run.clientMessageId]).catch(() => undefined)
       const latest = this.store.runs.get(taskId)
