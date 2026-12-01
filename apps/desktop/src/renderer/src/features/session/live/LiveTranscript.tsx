@@ -175,14 +175,8 @@ const ItemView = memo(function ItemView({
           <TurnStats
             usage={item.usage}
             className="conversation-message -mt-1 px-0.5"
-            leading={
-              reply || commentable ? (
-                <>
-                  {reply && <AssistantMessageActions text={reply} />}
-                  <TurnCommentButton turnKey={item.id} />
-                </>
-              ) : undefined
-            }
+            leading={reply ? <AssistantMessageActions text={reply} /> : undefined}
+            trailing={reply || commentable ? <TurnCommentButton turnKey={item.id} /> : undefined}
           />
           <TurnCommentList turnKey={item.id} />
         </>

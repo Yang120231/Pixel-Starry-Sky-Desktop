@@ -63,3 +63,20 @@ const failed = (i: Item): boolean =>
 
 /** 收起的「执行」也露出来的失败项（所有模式一样，§3 例外） */
 export const failedItems = (items: readonly Item[]): Item[] => items.filter(failed)
+
+/** 运行中收起时露出的最近几条 */
+const TAIL = 2
+
+/**
+ * 收起时露出来的条目：运行中最近 2 条，以及失败的那几条。
+ * live 是底部状态行正在写的那一步（docs/ui/conversation-polish.md ①）：不在这里再露一遍
+ */
+export function processTail(
+  items: readonly Item[],
+  shown: readonly Item[],
+  running: boolean,
+  live: Item | null,
+): Item[] {
+  const keep = new Set([...(running ? shown.filter(i => i !== live).slice(-TAIL) : []), ...failedItems(items)])
+  return items.filter(i => keep.has(i))
+}

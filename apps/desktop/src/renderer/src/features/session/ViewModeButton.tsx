@@ -36,7 +36,7 @@ export function ViewModeButton({ onPick }: { onPick: (mode: ViewMode) => void })
         )}
       >
         <Icon size={13} strokeWidth={1.5} />
-        <span>{tr(label)}</span>
+        <span data-composer-extra-label>{tr(label)}</span>
       </button>
       <Popover
         open={open}

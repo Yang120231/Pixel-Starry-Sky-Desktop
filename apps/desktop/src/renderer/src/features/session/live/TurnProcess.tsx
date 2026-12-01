@@ -13,12 +13,15 @@ import { useExpandMotion } from '@/ui/useExpandMotion'
 import { planResult } from './progressData'
 import { planSections, type PlanSection } from './planStages'
 import { summarize, type ProcessSummary } from './turnFold'
+import { currentStep } from './currentStep'
+import { useLiveOwned } from './liveOwner'
 import { useMinimal } from '@/features/appearance/ThemeProvider'
 import { ImageThumbs } from '../attachments/ImageAttachments'
-import { failedItems, useRowMode, type ViewMode } from '../viewMode'
+import { useRowMode, type ViewMode } from '../viewMode'
+import { processTail } from '../viewModeModel'
 
-/** 运行中收起时露出的最近几条 */
-const TAIL = 2
+/** 看得见的步骤不超过这么多时不套「执行」这一行，直接排出来（docs/ui/conversation-polish.md ④） */
+export const FLAT_MAX = 3
 
 const PARTS: readonly (keyof Omit<ProcessSummary, 'failed' | 'blocked'>)[] = [
   'commands',
@@ -199,15 +202,26 @@ export function TurnProcess({
   // 极简模式不分阶段（docs/ui/auto-fold.md §6）：计划写在对话末尾
   const sections = useMemo(() => (minimal ? null : planSections(items, running)), [minimal, items, running])
   // 收起时露出来的：运行中最近 2 条，以及失败的那几条（所有模式一样，docs/ui/view-mode.md §3）
-  const tail = useMemo(() => {
-    if (open) return []
-    const keep = new Set([...(running ? shown.slice(-TAIL) : []), ...failedItems(items)])
-    return items.filter(i => keep.has(i))
-  }, [open, running, shown, items])
+  // 状态行显示着时，它正在写的那一步不在这里再露一遍
+  const owned = useLiveOwned()
+  const live = useMemo(() => (owned && running ? (currentStep(items)?.item ?? null) : null), [owned, running, items])
+  const tail = useMemo(
+    () => (open ? [] : processTail(items, shown, running, live)),
+    [open, items, shown, running, live],
+  )
   if (sections && toggled === null && (running || latest))
     return (
       <div data-fold="open" data-turn-process>
         <PlanSections sections={sections} render={render} />
+      </div>
+    )
+  // 步骤少：不套「执行」这一行。点过展开（状态行的 ›）才给完整的块
+  if (toggled !== true && !sections && shown.length <= FLAT_MAX && summary.blocked === 0)
+    return (
+      <div data-fold={live ? 'closed' : 'open'} data-fold-items={live?.id} data-turn-process data-process-flat>
+        <div data-process-rows className="flex flex-col gap-3">
+          {render(live ? items.filter(i => i !== live) : items)}
+        </div>
       </div>
     )
   // 收起时不在页面上的条目：对话内搜索算进「折叠中还有 N 处」

@@ -10,14 +10,12 @@ import { ConnectorActivitySummary } from './ConnectorActivitySummary'
 import { connectorCallCount, connectorUsage } from './connectorActivity'
 import { REQUEST_MS, useExpandAny } from '@/features/search/expand'
 import { formatDuration } from './agentTrace'
-import { liveStatus, stepTitle } from './currentStep'
+import { currentStep, liveStatus, stepTitle } from './currentStep'
+import { useLiveOwned } from './liveOwner'
 import { StatusDot } from './StatusDot'
 import { summarize, type ProcessSummary } from './turnFold'
 import { summaryText } from './TurnProcess'
-import { failedItems } from '../viewMode'
-
-/** 运行中收起时露出的最近几条（同 TurnProcess） */
-const TAIL = 2
+import { processTail } from '../viewModeModel'
 
 const ROWS = 'mt-1 ml-[15px] flex flex-col gap-3 border-l border-line-subtle pl-3'
 
@@ -60,11 +58,13 @@ export function ProcessGroup({
     () => items.filter(i => !(i.kind === 'reasoning' && i.status !== 'running' && !i.text.trim())),
     [items],
   )
-  const tail = useMemo(() => {
-    if (open) return []
-    const keep = new Set([...(running ? shown.slice(-TAIL) : []), ...failedItems(items)])
-    return items.filter(i => keep.has(i))
-  }, [open, running, shown, items])
+  // 状态行显示着时，它正在写的那一步不在这里再露一遍（docs/ui/conversation-polish.md ①）
+  const owned = useLiveOwned()
+  const live = useMemo(() => (owned && running ? (currentStep(items)?.item ?? null) : null), [owned, running, items])
+  const tail = useMemo(
+    () => (open ? [] : processTail(items, shown, running, live)),
+    [open, items, shown, running, live],
+  )
   const connectors = useMemo(() => connectorUsage(items), [items])
   const coveredMcp = useMemo(() => connectorCallCount(connectors), [connectors])
   const summaryLine = summaryText(summary, shown.length, { coveredMcp })

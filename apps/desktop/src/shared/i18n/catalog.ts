@@ -393,6 +393,8 @@ export const catalog = {
     zh: '审查',
     en: 'Review',
   },
+  'session.ChangedFilesCard.reviewBlocks': { zh: '逐块查看', en: 'Review block by block' },
+  'session.ChangedFilesCard.reviewAi': { zh: '让 AI 审查', en: 'Ask AI to review' },
   'session.ChangedFilesCard.openInEditor': {
     zh: '在编辑器中打开',
     en: 'Open in editor',

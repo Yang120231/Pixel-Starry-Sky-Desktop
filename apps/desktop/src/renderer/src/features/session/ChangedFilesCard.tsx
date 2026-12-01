@@ -3,6 +3,7 @@ import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../i18n/core'
 import {
   CheckCheck,
+  ChevronDown,
   ChevronRight,
   FileDiff,
   Redo2,
@@ -12,6 +13,7 @@ import {
   Undo2,
 } from 'lucide-react'
 import { Button, DiffStat, IconButton, cn, useComingSoon, useToast } from '@/ui'
+import { ActionMenu } from '@/ui/ActionMenu'
 import { DiffView } from '@/ui/code/DiffView'
 import { changedFiles, type ChangedFile, type ChangedFiles } from '@/data'
 import { openFile } from '@/features/files/store'
@@ -65,6 +67,8 @@ export function ChangedFilesCard({
   const code = useAppMode() === 'code'
   const [error, setError] = useState('')
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set())
+  /** 「审查 ▾」的菜单位置；null 是没开 */
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   if (!data) return null
   const codeRef = target ?? (isDemo && projects[0] ? { projectId: projects[0].id } : null)
   const firstDiff = data.files.find(f => f.diffs?.length) ?? data.files[0]
@@ -236,26 +240,6 @@ ${path}${ref && !isRemoteRef(ref) ? `\n${tr('path.hintDiff')}` : ''}`
         <DiffStat added={data.added} removed={data.removed} className="shrink-0 text-meta" />
         <span className="flex-1" />
         {/* 卡片窄于 440px：三个按钮只剩图标（文字进 title / aria-label），标题才不会被挤没 */}
-        {undo && (
-          <Button
-            variant="ghost"
-            icon={allReverted ? Redo2 : Undo2}
-            data-undo-turn
-            className="h-7 px-2 text-meta @max-[440px]/changes:px-1.5"
-            disabled={undo.pending}
-            title={undo.disabledReason ?? (allReverted ? tr('undo.restoreAll') : tr('undo.turnHint'))}
-            aria-label={allReverted ? tr('undo.restoreAll') : tr('undo.turn')}
-            onClick={() =>
-              undo.disabledReason
-                ? toast(undo.disabledReason)
-                : allReverted
-                  ? undo.restore(paths)
-                  : undo.revert(paths.filter(p => !undo.reverted.has(p)))
-            }
-          >
-            <span className="@max-[440px]/changes:hidden">{allReverted ? tr('undo.restoreAll') : tr('undo.turn')}</span>
-          </Button>
-        )}
         {code && onKeepAll && (
           <Button
             variant="ghost"
@@ -268,33 +252,99 @@ ${path}${ref && !isRemoteRef(ref) ? `\n${tr('path.hintDiff')}` : ''}`
             <span className="@max-[440px]/changes:hidden">{tr('coding.review.bar.keepAll')}</span>
           </Button>
         )}
-        {aiReview && (
+        {/* 两种审查都有时合成一个按钮，点开再选（docs/ui/conversation-polish.md ③）；只有一种时还是单个按钮 */}
+        {aiReview && review ? (
+          <>
+            <Button
+              variant="outline"
+              pill
+              data-review-menu
+              aria-haspopup="menu"
+              aria-expanded={menu !== null}
+              className="h-7 gap-1 px-3 text-meta @max-[440px]/changes:px-1.5"
+              title={tr('session.ChangedFilesCard.review')}
+              aria-label={tr('session.ChangedFilesCard.review')}
+              onClick={e => {
+                const r = e.currentTarget.getBoundingClientRect()
+                setMenu({ x: r.left, y: r.bottom + 4 })
+              }}
+            >
+              <ScanEye size={14} strokeWidth={1.5} className="hidden @max-[440px]/changes:block" />
+              <span className="@max-[440px]/changes:hidden">
+                {aiReview.running ? tr('aiReview.running') : tr('session.ChangedFilesCard.review')}
+              </span>
+              <ChevronDown size={13} strokeWidth={1.5} className="text-fg-muted" />
+            </Button>
+            {menu && (
+              <ActionMenu
+                x={menu.x}
+                y={menu.y}
+                label={tr('session.ChangedFilesCard.review')}
+                onClose={() => setMenu(null)}
+                actions={[
+                  { label: tr('session.ChangedFilesCard.reviewBlocks'), icon: ScanEye, run: review },
+                  {
+                    label: tr(aiReview.running ? 'aiReview.running' : 'session.ChangedFilesCard.reviewAi'),
+                    icon: ScanSearch,
+                    disabled: aiReview.running,
+                    title: tr('aiReview.startTitle'),
+                    run: aiReview.onClick,
+                  },
+                ]}
+              />
+            )}
+          </>
+        ) : (
+          <>
+            {aiReview && (
+              <Button
+                variant="ghost"
+                data-ai-review-start
+                className="h-7 px-2 text-meta @max-[440px]/changes:px-1.5"
+                title={tr('aiReview.startTitle')}
+                aria-label={tr('aiReview.start')}
+                disabled={aiReview.running}
+                onClick={aiReview.onClick}
+              >
+                <ScanSearch size={14} strokeWidth={1.5} className="hidden @max-[440px]/changes:block" />
+                <span className="@max-[440px]/changes:hidden">
+                  {aiReview.running ? tr('aiReview.running') : tr('aiReview.start')}
+                </span>
+              </Button>
+            )}
+            {review && (
+              <Button
+                variant="outline"
+                pill
+                className="h-7 px-3 text-meta @max-[440px]/changes:px-1.5"
+                title={tr('session.ChangedFilesCard.review')}
+                aria-label={tr('session.ChangedFilesCard.review')}
+                onClick={review}
+              >
+                <ScanEye size={14} strokeWidth={1.5} className="hidden @max-[440px]/changes:block" />
+                <span className="@max-[440px]/changes:hidden">{tr('session.ChangedFilesCard.review')}</span>
+              </Button>
+            )}
+          </>
+        )}
+        {undo && (
           <Button
             variant="ghost"
-            data-ai-review-start
-            className="h-7 px-2 text-meta @max-[440px]/changes:px-1.5"
-            title={tr('aiReview.startTitle')}
-            aria-label={tr('aiReview.start')}
-            disabled={aiReview.running}
-            onClick={aiReview.onClick}
+            icon={allReverted ? Redo2 : Undo2}
+            data-undo-turn
+            className="h-7 px-2 text-meta text-fg-muted @max-[440px]/changes:px-1.5"
+            disabled={undo.pending}
+            title={undo.disabledReason ?? (allReverted ? tr('undo.restoreAll') : tr('undo.turnHint'))}
+            aria-label={allReverted ? tr('undo.restoreAll') : tr('undo.turn')}
+            onClick={() =>
+              undo.disabledReason
+                ? toast(undo.disabledReason)
+                : allReverted
+                  ? undo.restore(paths)
+                  : undo.revert(paths.filter(p => !undo.reverted.has(p)))
+            }
           >
-            <ScanSearch size={14} strokeWidth={1.5} className="hidden @max-[440px]/changes:block" />
-            <span className="@max-[440px]/changes:hidden">
-              {aiReview.running ? tr('aiReview.running') : tr('aiReview.start')}
-            </span>
-          </Button>
-        )}
-        {review && (
-          <Button
-            variant="outline"
-            pill
-            className="h-7 px-3 text-meta @max-[440px]/changes:px-1.5"
-            title={tr('session.ChangedFilesCard.review')}
-            aria-label={tr('session.ChangedFilesCard.review')}
-            onClick={review}
-          >
-            <ScanEye size={14} strokeWidth={1.5} className="hidden @max-[440px]/changes:block" />
-            <span className="@max-[440px]/changes:hidden">{tr('session.ChangedFilesCard.review')}</span>
+            <span className="@max-[440px]/changes:hidden">{allReverted ? tr('undo.restoreAll') : tr('undo.turn')}</span>
           </Button>
         )}
       </div>

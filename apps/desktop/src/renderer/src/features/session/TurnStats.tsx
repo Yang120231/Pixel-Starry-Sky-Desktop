@@ -12,10 +12,13 @@ export function TurnStats({
   usage,
   className,
   leading,
+  trailing,
 }: {
   usage: TurnUsage
   className?: string
   leading?: ReactNode
+  /** 排在统计后面的操作（平时透明的按钮放这里，不在复制和统计中间空一截；docs/ui/conversation-polish.md ⑤） */
+  trailing?: ReactNode
 }) {
   useI18n()
   const selected = useReplyStats()
@@ -23,15 +26,16 @@ export function TurnStats({
   const parts = available.filter(part => selected.includes(part.key))
   // 统计全部关闭时只留回复操作；两者都没有时不产生 DOM
   if (!parts.length)
-    return leading ? (
+    return leading || trailing ? (
       <div data-turn-stats className={`group/message flex items-center ${className ?? ''}`}>
         {leading}
+        {trailing}
       </div>
     ) : null
   return (
     <div
       data-turn-stats
-      className={`group/message flex flex-wrap items-center gap-x-1.5 gap-y-1 text-meta text-fg-faint tabular-nums ${className ?? ''}`}
+      className={`group/message flex flex-wrap items-center gap-x-1.5 gap-y-1 text-meta text-fg-muted tabular-nums ${className ?? ''}`}
       title={detail}
       aria-label={tr('session.TurnStats.replyStatistics')}
     >
@@ -44,6 +48,7 @@ export function TurnStats({
           </span>
         </Fragment>
       ))}
+      {trailing}
     </div>
   )
 }
