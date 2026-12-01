@@ -1048,7 +1048,12 @@ describe('自定义 Gemini 接口给 Antigravity（docs/ui/custom-api.md §15）
     headers: {},
     ...over,
   })
-  const start = (opts: { engine?: string; provider?: ResolvedProvider | null; upstream: Fetch }) => {
+  const start = (opts: {
+    engine?: string
+    provider?: ResolvedProvider | null
+    upstream: Fetch
+    sessionModel?: string
+  }) => {
     const cloud = vi.fn(async () => new Response('{}'))
     server = platformGateway({
       sessions: new Map([['s', { recordId: 's', secret: 'local-secret' }]]),
@@ -1056,7 +1061,7 @@ describe('自定义 Gemini 接口给 Antigravity（docs/ui/custom-api.md §15）
         ({
           id: 's',
           engine: opts.engine ?? 'antigravity',
-          model: 'gemini-3.1-pro',
+          model: opts.sessionModel ?? 'gemini-3.1-pro',
           platform: null,
           provider: { id: 'g1' },
         }) as SessionRecord,
@@ -1094,7 +1099,7 @@ describe('自定义 Gemini 接口给 Antigravity（docs/ui/custom-api.md §15）
     expect(gw.cloud).not.toHaveBeenCalled()
   })
 
-  it('接口没列的模型（-preview 改名、后台 flash-lite）都换成会话当前模型；关掉兜底原样发', async () => {
+  it('一律用会话选的模型：agy 请求的是它自己的模型（-preview 改名、后台 flash-lite、接口也有的别的模型）都换掉，关掉兜底也一样', async () => {
     const urls: string[] = []
     const upstream: Fetch = async url => {
       urls.push(url)
@@ -1110,7 +1115,23 @@ describe('自定义 Gemini 接口给 Antigravity（docs/ui/custom-api.md §15）
     server.close()
     gw = await start({ upstream, provider: gemini({ modelFallback: false }) })
     await gw.post('/v1beta/models/gemini-3.1-pro-preview:generateContent')
+    // agy 没切成会话选的模型、还在请求接口也有的 3.8-flash：以前原样发出去（菜单怎么选都没用）
+    await gw.post('/v1beta/models/gemini-3.8-flash:generateContent')
+    server.close()
+    gw = await start({ upstream, provider: gemini({ modelFallback: false }) })
+    await gw.post('/v1beta/models/gemini-3.8-flash:generateContent')
+    server.close()
+    // 会话选的模型接口里没有：不硬换，按原来的规则（兜底开着换成列表第一个，关着原样发）
+    gw = await start({ upstream, sessionModel: 'gemini-9-ultra' })
+    await gw.post('/v1beta/models/gemini-3.1-pro-preview:generateContent')
+    server.close()
+    gw = await start({ upstream, sessionModel: 'gemini-9-ultra', provider: gemini({ modelFallback: false }) })
+    await gw.post('/v1beta/models/gemini-3.1-pro-preview:generateContent')
     expect(urls).toEqual([
+      'https://gemini.example.com/v1beta/models/gemini-3.1-pro:generateContent',
+      'https://gemini.example.com/v1beta/models/gemini-3.1-pro:generateContent',
+      'https://gemini.example.com/v1beta/models/gemini-3.1-pro:generateContent',
+      'https://gemini.example.com/v1beta/models/gemini-3.1-pro:generateContent',
       'https://gemini.example.com/v1beta/models/gemini-3.1-pro:generateContent',
       'https://gemini.example.com/v1beta/models/gemini-3.1-pro:generateContent',
       'https://gemini.example.com/v1beta/models/gemini-3.1-pro:generateContent',

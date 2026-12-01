@@ -575,10 +575,13 @@ export function platformGateway(options: {
     ) => {
       balanceWhere = `自定义接口「${p.name}」`
       redactDetail = text => redact(text, p)
+      // 用会话在菜单里选的模型（docs/ui/custom-api.md §15.6）：agy 只认自己目录里的名字，菜单选的不在里面时它不换，
+      // 请求里带的还是它原来的模型；接口列表里有会话模型就一律用它（后台小模型请求也跟着走）
       const ids = p.models.map(m => m.id)
-      let model = requested
-      if (p.modelFallback && ids.length && !ids.includes(requested))
-        model = record.model && ids.includes(record.model) ? record.model : ids[0]!
+      const chosen = record.model && (!ids.length || ids.includes(record.model)) ? record.model : null
+      let model = chosen ?? requested
+      // 会话没选、或选的接口里没有：agy 请求的名字接口也没有时，按「模型兜底」换成列表第一个
+      if (!chosen && p.modelFallback && ids.length && !ids.includes(requested)) model = ids[0]!
       const url = upstreamUrl(p, geminiPath(model, method)) + (stream ? '?alt=sse' : '')
       let upstream: Response
       try {

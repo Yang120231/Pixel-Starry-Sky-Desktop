@@ -17,6 +17,7 @@ import type {
 } from '@pixelsky/protocol'
 import type { CloseOptions, EngineSession, Launcher, SessionContext } from '../adapter'
 import type { ChatSeed } from '../chat-log'
+import { logger } from '../log'
 import { ACP_AUTH_REQUIRED, AcpConnection, AcpError } from '../acp/connection'
 import { forgetKeyAuth, keyAuthCameBack } from './auth-state'
 import { ModeEchoes } from '../mode-echo'
@@ -24,6 +25,7 @@ import { AgyBackgroundTracker, defaultAgyProcessOps, type AgyProcessOps } from '
 import { AGY_ERROR_PREFIX, AgyTranslator, agyTurnUsage, type AgyQuestion } from './translate'
 
 type Msg = Record<string, unknown>
+const log = logger('engine.antigravity')
 const obj = (v: unknown): Msg => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Msg) : {})
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 
@@ -282,7 +284,12 @@ export class AntigravitySession implements EngineSession {
     if (!conn || !sessionId) return
     const set = async (configId: string, value: string): Promise<void> => {
       const current = this.options.find(o => o.id === configId)
-      if (!current || current.currentValue === value || !current.options.some(o => o.value === value)) return
+      if (!current || current.currentValue === value) return
+      if (!current.options.some(o => o.value === value)) {
+        // agy 不认这个值（比如自定义 Gemini 接口里的模型名）：它会接着用原来的，记一笔（docs/ui/custom-api.md §15.6）
+        log.info('agy 没有这个选项值，没切', { configId, value, current: current.currentValue })
+        return
+      }
       const r = obj(await conn.request('session/set_config_option', { sessionId, configId, value }))
       this.options = configOptions(r.configOptions)
     }
