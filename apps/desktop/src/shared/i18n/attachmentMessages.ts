@@ -163,6 +163,7 @@ export const attachmentMessages = {
   'composer.input': { zh: '消息输入框', en: 'Message input' },
   // 输入框高度（docs/ui/composer-height.md）
   'composer.lineCount': { zh: '第 {n} / {m} 行', en: 'Line {n} / {m}' },
+  'composer.attachmentsFolded': { zh: '已添加 {n} 项', en: '{n} attached' },
   'composer.autoHeight': { zh: '恢复自动高度', en: 'Auto height' },
   'composer.autoHeightHint': {
     zh: '输入框的高度是你拖出来的，不再跟着内容变；点这里恢复',

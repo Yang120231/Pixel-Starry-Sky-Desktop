@@ -128,8 +128,14 @@ import { useAppMode } from '@/features/coding/mode'
 const LINE_HEIGHT = 24
 // 自动变高最多几行（原来 8 行，写一段说明就满了；docs/ui/composer-height.md §4）。和粘贴折叠的 8 行阈值无关
 const MAX_ROWS = 12
+/** 收着时输入区上下边距（composer-input-compact 的 9px + 9px），展开时至少几行（docs/ui/composer-grow.md） */
+const COMPACT_PADDING_Y = 18
+const OPEN_ROWS = 3
+/** 焦点去了这些弹层（卡片里按钮弹出的菜单、对话框）不算离开输入框 */
+const POPUP = '[role="menu"], [role="dialog"], [role="listbox"], [data-popover]'
 /** 输入区上下内边距（pt-3.5 + pb-3.5） */
 export { CARD_STYLE } from './composerStyles'
+import { composerCollapsed } from './composerGrow'
 import { CARD_STYLE } from './composerStyles'
 /**
  * 输入框：附件与文本、发送 / 停止；设置工具行在框外。
@@ -199,6 +205,8 @@ export function Composer({
   // 这一批读附件的取消开关：点「取消」后排着的不再读，正在读的结果丢掉
   const readAbort = useRef<AbortController | null>(null)
   const [draggingImages, setDraggingImages] = useState(false)
+  /** 焦点在输入框卡片里（docs/ui/composer-grow.md）：收着 / 展开看它 */
+  const [focused, setFocused] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
   const [text, setText] = useComposerDraft(key)
   const optimizer = usePromptOptimize({ text, setText, sessionId: live?.sessionId ?? null })
@@ -515,10 +523,24 @@ export function Composer({
     return () => observer.disconnect()
   }, [style])
 
+  const attachmentCount = items.length + images.length + textFiles.length + (annotationDraft ? 1 : 0)
+  // 用到才长高（docs/ui/composer-grow.md）：没点进去、没有字时收成一行；极简模式、拖过高度的不收
+  const collapsed = composerCollapsed({
+    minimal,
+    focused,
+    text,
+    composerHeight,
+    dragging: draggingImages,
+    reading: !!reading,
+  })
   // 高度：没拖过时跟着内容长，最多 MAX_ROWS 行（再不超过窗格一半）；拖过就用拖的高度
   const automaticMax = Math.min(LINE_HEIGHT * MAX_ROWS + paddingY, maxHeight)
   const textHeight = Math.max(
-    56,
+    collapsed
+      ? LINE_HEIGHT + COMPACT_PADDING_Y
+      : minimal
+        ? 56
+        : Math.min(LINE_HEIGHT * OPEN_ROWS + paddingY, maxHeight),
     composerHeight === null ? Math.min(contentHeight, automaticMax) : Math.min(composerHeight, maxHeight),
   )
 
@@ -916,7 +938,7 @@ export function Composer({
     <div
       className={cn(
         'composer-send-controls flex shrink-0 items-center gap-1',
-        chatgpt ? 'absolute right-3 bottom-2.5' : 'pr-3 pb-3',
+        chatgpt ? 'absolute right-3 bottom-2.5' : collapsed ? 'pr-2 pb-1.5' : 'pr-3 pb-3',
       )}
     >
       {/* 独立 key 保留停止与发送的点击目标语义。 */}
@@ -1090,8 +1112,16 @@ export function Composer({
       <div
         data-composer-style={style}
         data-planning={live?.planning || undefined}
+        data-composer-collapsed={collapsed || undefined}
         style={chatgpt ? artStyle : undefined}
         className={cn('composer-shell relative', chatgpt && CARD_STYLE)}
+        onFocus={() => setFocused(true)}
+        onBlur={e => {
+          const next = e.relatedTarget as HTMLElement | null
+          // 焦点还在卡片里，或者去了卡片弹出的菜单 / 对话框：不算离开
+          if (next && (e.currentTarget.contains(next) || next.closest(POPUP))) return
+          setFocused(false)
+        }}
       >
         {minimal && (
           <ComposerStatusBar
@@ -1184,7 +1214,7 @@ export function Composer({
             />
           )}
           {items.length > 0 && (
-            <div className="flex flex-col gap-2 px-4 pt-3.5">
+            <div data-composer-attachments className="flex flex-col gap-2 px-4 pt-3.5">
               {[files, modes]
                 .filter(row => row.length > 0)
                 .map((row, i) => (
@@ -1197,7 +1227,7 @@ export function Composer({
             </div>
           )}
           {annotationDraft && (
-            <div className="px-4 pt-3.5">
+            <div data-composer-attachments className="px-4 pt-3.5">
               <AnnotationCard
                 draft={annotationDraft}
                 slash={isSlashCommand(text)}
@@ -1212,7 +1242,7 @@ export function Composer({
             </div>
           )}
           {images.length > 0 && (
-            <div className="px-4 pt-3.5">
+            <div data-composer-attachments className="px-4 pt-3.5">
               <ImageAttachments
                 images={images}
                 onRemove={id => {
@@ -1229,7 +1259,7 @@ export function Composer({
             </div>
           )}
           {textFiles.length > 0 && (
-            <div className="px-4 pt-3.5">
+            <div data-composer-attachments className="px-4 pt-3.5">
               <FileAttachments
                 files={textFiles}
                 onRemove={id => {
@@ -1287,6 +1317,17 @@ export function Composer({
           )}
           <div className="composer-input-row flex min-w-0 items-end">
             {inRow && <div className="composer-add-controls flex shrink-0 items-center">{addControl}</div>}
+            {/* 收着时附件收成一个小按钮，点了展开（docs/ui/composer-grow.md） */}
+            {collapsed && attachmentCount > 0 && (
+              <button
+                type="button"
+                data-composer-attachments-folded
+                onClick={() => ref.current?.focus()}
+                className="press mb-[7px] ml-3 inline-flex h-7 shrink-0 items-center rounded-md bg-hover px-2 text-meta text-fg-secondary hover:text-fg"
+              >
+                {tr('composer.attachmentsFolded', { n: attachmentCount })}
+              </button>
+            )}
             {/* 粘贴的长文本在这里折成标签（docs/ui/composer-paste-fold.md） */}
             <ComposerInput
               ref={ref}
@@ -1331,6 +1372,7 @@ export function Composer({
               auto={composerHeight === null}
               onContentHeight={setContentHeight}
               tight={chatgpt}
+              compact={collapsed}
               className="text-prose text-fg"
             />
             {!chatgpt && sendControls}
@@ -1358,7 +1400,7 @@ export function Composer({
           {!inRow && addControl}
           {live ? (
             // 外包一层 contents：窄宽时 composerCompact.css 靠它把权限按钮收成只剩图标
-            <span data-composer-permission className="contents">
+            <span data-composer-permission data-composer-fold className="contents">
               <PermissionMenu
                 mode={live.level}
                 modes={live.permissionModes}
@@ -1373,6 +1415,7 @@ export function Composer({
           ) : (
             <button
               type="button"
+              data-composer-fold
               title={translate('权限模式')}
               aria-label={translate('权限模式')}
               onClick={() => comingSoon(translate('权限模式'))}
@@ -1382,9 +1425,13 @@ export function Composer({
             </button>
           )}
 
-          {live && optimizer.enabled && <PromptOptimizeButton po={optimizer} text={text} />}
+          {live && optimizer.enabled && (
+            <span data-composer-fold className="contents">
+              <PromptOptimizeButton po={optimizer} text={text} />
+            </span>
+          )}
 
-          <div className="flex-1" />
+          <div data-composer-fold className="flex-1" />
 
           {live ? (
             <>
@@ -1395,7 +1442,9 @@ export function Composer({
                 onOpenChange={setMenuOpen}
                 onRequestChoice={requestChoice}
               />
-              <EffortMenu live={live} open={effortOpen} onOpenChange={setEffortOpen} />
+              <span data-composer-fold className="contents">
+                <EffortMenu live={live} open={effortOpen} onOpenChange={setEffortOpen} />
+              </span>
             </>
           ) : (
             <>
@@ -1408,6 +1457,7 @@ export function Composer({
               />
               <button
                 type="button"
+                data-composer-fold
                 onClick={() => comingSoon(translate('推理强度'))}
                 className="press no-drag inline-flex h-8 items-center gap-1 rounded-md px-2 text-list text-fg-secondary hover:bg-hover hover:text-fg"
               >
@@ -1418,15 +1468,17 @@ export function Composer({
           )}
           {chatgpt && <VoiceButton voice={voice} />}
           {/* 窄宽时 composerCompact.css 靠 data-composer-quota 把额度按钮收成只剩图标 */}
-          <span data-composer-quota className="contents">
+          <span data-composer-quota data-composer-fold className="contents">
             <QuotaButton
               controller={live ?? demoSource}
               sessionId={sessionId}
               onOpenChannels={() => setMenuOpen(true)}
             />
           </span>
-          <AgnesChip sessionId={sessionId} />
-          <ContextWindowButton sessionId={sessionId} engine={(live ?? demoSource).engine?.id ?? 'claude'} />
+          <span data-composer-fold className="contents">
+            <AgnesChip sessionId={sessionId} />
+            <ContextWindowButton sessionId={sessionId} engine={(live ?? demoSource).engine?.id ?? 'claude'} />
+          </span>
         </div>
         {chatgpt && sendControls}
       </div>

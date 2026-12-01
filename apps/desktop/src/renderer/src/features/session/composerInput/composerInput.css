@@ -7,6 +7,19 @@
 .composer-input.composer-input-tight {
   --ci-pb: 8px;
 }
+/* 收着（docs/ui/composer-grow.md）：一行矮条 */
+.composer-input.composer-input-compact {
+  --ci-pt: 9px;
+  --ci-pb: 9px;
+}
+/* 收着时只有一行：提示文字放不下就截断，不折成两行把输入框撑高 */
+.composer-input.composer-input-compact .cm-placeholder {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: top;
+}
 
 /* 高度跟着内容变（docs/ui/composer-height.md）：自动算的高度变化时过渡；用户拖着调高度时不加，不然跟不上手 */
 .composer-input {

@@ -52,6 +52,8 @@ interface Props {
   onContentHeight(height: number): void
   /** 底部内边距小一点（ChatGPT 风格，按钮在卡片右下角） */
   tight?: boolean
+  /** 收着（docs/ui/composer-grow.md）：上下边距都小一号 */
+  compact?: boolean
   /** 高度是跟着内容自动算的（没被用户拖过）：变化时加过渡；拖动时不加，不然跟不上手 */
   auto?: boolean
   ariaControls?: string
@@ -393,6 +395,11 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(function Com
     v.dispatch({ selection: { anchor: at } })
   }
 
+  // 收着 / 展开换了边距：内容高度跟着变，重新报给外面（CSS 已经生效，读得到新的边距）
+  useLayoutEffect(() => {
+    if (view.current) latest.current.onContentHeight(inputContentHeight(view.current))
+  }, [props.compact])
+
   return (
     <>
       <div
@@ -402,6 +409,7 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(function Com
         className={cn(
           'composer-input selectable min-w-0 flex-1',
           props.tight && 'composer-input-tight',
+          props.compact && 'composer-input-compact',
           props.className,
         )}
         style={{ height: props.height }}
