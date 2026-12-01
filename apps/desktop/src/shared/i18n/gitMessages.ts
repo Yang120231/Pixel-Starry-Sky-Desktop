@@ -139,6 +139,17 @@ export const gitMessages = {
     en: 'An AI is running in this workspace; switching branches and pulling are blocked for now',
   },
   'git.back': { zh: '返回', en: 'Back' },
+  // 改动页「连着看」（docs/ui/changes-stacked.md）
+  'git.stacked.open': { zh: '连着看全部改动', en: 'View all changes in one list' },
+  'git.stacked.title': { zh: '全部改动', en: 'All changes' },
+  'git.stacked.count': { zh: '{n} 个文件', en: '{n} files' },
+  'git.stacked.single': { zh: '单独查看（能改、能暂存）', en: 'Open on its own (edit, stage)' },
+  'git.stacked.binary': { zh: '二进制文件，不显示差异', en: 'Binary file; no diff shown' },
+  'git.stacked.tooLarge': {
+    zh: '文件太大，点「单独查看」看差异',
+    en: 'File too large; open it on its own to see the diff',
+  },
+  'git.stacked.image': { zh: '图片：点「单独查看」看前后对比', en: 'Image: open it on its own to compare' },
   'git.diff.split': { zh: '并排', en: 'Side by side' },
   'git.diff.inline': { zh: '行内', en: 'Inline' },
   'git.diff.mode': { zh: '差异显示方式', en: 'Diff layout' },

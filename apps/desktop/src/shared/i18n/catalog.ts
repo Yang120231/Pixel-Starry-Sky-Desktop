@@ -1949,6 +1949,10 @@ export const catalog = {
     zh: '替换',
     en: 'Replace',
   },
+  'editor.code.theme.unchangedLines': {
+    zh: '$ 行未修改',
+    en: '$ unchanged lines',
+  },
   'editor.code.theme.replaceAll': {
     zh: '全部替换',
     en: 'Replace all',

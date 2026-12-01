@@ -4,14 +4,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { ClipboardPaste, Copy, Scissors, TextSelect } from 'lucide-react'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
-import { Compartment, EditorSelection, EditorState, Transaction, type Extension } from '@codemirror/state'
+import { Compartment, EditorSelection, EditorState, Prec, Transaction, type Extension } from '@codemirror/state'
 import { indentUnit } from '@codemirror/language'
 import { EditorView, keymap, lineNumbers } from '@codemirror/view'
 import { MergeView, unifiedMergeView } from '@codemirror/merge'
 import { tr } from '@/i18n/core'
 import { useToast } from '@/ui'
 import { ActionMenu, type MenuAction } from '@/ui/ActionMenu'
-import { editorChrome } from './theme'
+import { editorChrome, editorPhrases } from './theme'
 import { diffPackExtensions } from './packs'
 import { useEditorPacksTick } from './packEvents'
 import { mergeTheme } from './mergeTheme'
@@ -24,6 +24,14 @@ import { notifyEditorBlur } from '@/features/editor/autoSaveModel'
 import { saveFile, updateFile } from '@/features/files/store'
 
 const COLLAPSE = { margin: 3, minSize: 4 }
+
+/** 按内容撑高：盖掉 editorChrome 的 height: 100%（前面的扩展优先级高，所以要 Prec.highest），外面的列表负责滚动 */
+const AUTO_HEIGHT = Prec.highest(
+  EditorView.theme({
+    '&': { height: 'auto' },
+    '.cm-scroller': { overflowX: 'auto', overflowY: 'hidden' },
+  }),
+)
 
 /** 行内视图里一块删掉的行的原文（这些行是装饰，不在文档里，Ctrl+C 带不上） */
 export const deletedText = (chunk: Element): string =>
@@ -38,6 +46,7 @@ export function DiffEditor({
   readOnly,
   navRef,
   marker,
+  autoHeight = false,
 }: {
   /** 能改的文件在 files/store 里的 id；null：没有对应的磁盘文件（暂存区、提交里的版本），只读 */
   tabId: string | null
@@ -49,6 +58,8 @@ export function DiffEditor({
   navRef: { current: EditorView | null }
   /** 外层的 data-* 标记（测试和样式用） */
   marker: 'coding-diff' | 'git-diff'
+  /** 按内容撑高、自己不滚动（改动页「连着看」里一个文件一段，docs/ui/changes-stacked.md） */
+  autoHeight?: boolean
 }) {
   const host = useRef<HTMLDivElement>(null)
   const toast = useToast()
@@ -69,7 +80,16 @@ export function DiffEditor({
     let disposed = false
     void loadLanguage(path, firstLineOf(latest.current.modified || original)).then(language => {
       if (disposed) return
-      const base = [editorChrome, ...diffPackExtensions(), mergeTheme, lineNumbers(), language]
+      const base = [
+        editorChrome,
+        ...diffPackExtensions(),
+        mergeTheme,
+        lineNumbers(),
+        language,
+        // 折叠条写「N 行未修改」，不是英文
+        EditorState.phrases.of({ ...editorPhrases }),
+        ...(autoHeight ? [AUTO_HEIGHT] : []),
+      ]
       const editing: Extension[] = tabId
         ? [
             indentUnit.of(fileIndent(latest.current.modified || original).unit),
@@ -164,7 +184,7 @@ export function DiffEditor({
       navRef.current = null
       destroy()
     }
-  }, [tabId, path, original, mode, navRef, packsTick])
+  }, [tabId, path, original, mode, navRef, packsTick, autoHeight])
   // 外面改了内容（草稿、重读的差异）：换内容，不算用户的编辑（不写回、清空撤销）
   useEffect(() => {
     const view = navRef.current
@@ -178,7 +198,11 @@ export function DiffEditor({
       <div
         ref={host}
         {...{ [`data-${marker}`]: mode }}
-        className="min-h-0 flex-1 overflow-hidden [&_.cm-editor]:h-full [&_.cm-mergeView]:h-full [&_.cm-mergeView]:overflow-y-auto [&_.cm-mergeViewEditors]:min-h-full"
+        className={
+          autoHeight
+            ? 'overflow-hidden'
+            : 'min-h-0 flex-1 overflow-hidden [&_.cm-editor]:h-full [&_.cm-mergeView]:h-full [&_.cm-mergeView]:overflow-y-auto [&_.cm-mergeViewEditors]:min-h-full'
+        }
         onContextMenu={e => {
           e.preventDefault()
           const target = e.target as Element

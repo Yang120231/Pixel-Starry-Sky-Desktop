@@ -123,6 +123,10 @@ export const keyHighlight = (language: Language): Extension =>
   syntaxHighlighting(HighlightStyle.define([{ tag: tags.propertyName, color: 'var(--syn-type)' }], { scope: language }))
 
 export const editorPhrases = {
+  // 差异视图里折叠没改的行（@codemirror/merge 的 collapseUnchanged，docs/ui/changes-stacked.md）
+  get '$ unchanged lines'() {
+    return tr('editor.code.theme.unchangedLines')
+  },
   get Find() {
     return tr('editor.code.theme.find')
   },

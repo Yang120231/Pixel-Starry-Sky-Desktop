@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, ChevronDown, CloudDownload, GitBranch, RefreshCw, TriangleAlert, X } from 'lucide-react'
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronDown,
+  CloudDownload,
+  GitBranch,
+  RefreshCw,
+  Rows3,
+  TriangleAlert,
+  X,
+} from 'lucide-react'
 import { Button, cn, IconButton, Segmented, Select, Spinner, useToast } from '@/ui'
 import { useEngineState } from '@/features/engine'
 import { folderLabel } from '@/features/files/extraFolderPaths'
@@ -48,6 +58,7 @@ import {
   type GitSection,
 } from './gitModel'
 import { GitDiffView } from './GitDiffView'
+import { GitStackedDiff } from './GitStackedDiff'
 import { GitFileMenu, type GitFileMenuPosition } from './GitFileMenu'
 import type { GitFileActions } from '@/features/coding/editor/gitDiffTabs'
 import { AI_COMMIT_PAD, AiCommitButton, AiCommitNote, useAiCommit } from './AiCommit'
@@ -144,6 +155,8 @@ function GitBody({ target, demo, active }: { target: WorkspaceRef; demo: boolean
   const [message, setMessage] = useState('')
   const ai = useAiCommit({ target, demo, message, setMessage })
   const [selected, setSelected] = useState<{ area: GitArea; path: string } | null>(null)
+  // 「连着看」全部改动（docs/ui/changes-stacked.md）；从这里点进单文件页，返回时回到这里
+  const [stacked, setStacked] = useState(false)
   const messageRef = useRef<HTMLTextAreaElement>(null)
   const toast = useToast()
   const [fileMenu, setFileMenu] = useState<(GitFileMenuPosition & { area: GitArea; path: string }) | null>(null)
@@ -591,6 +604,25 @@ function GitBody({ target, demo, active }: { target: WorkspaceRef; demo: boolean
     )
   }
 
+  if (stacked && sections.length > 0) {
+    return (
+      <>
+        <GitStackedDiff
+          sections={sections}
+          revision={stamp}
+          load={(file, area) =>
+            demo
+              ? Promise.resolve(demoData().git.diff(file.path))
+              : api!.gitDiff(target, { path: file.path, area, origPath: file.origPath })
+          }
+          onBack={() => setStacked(false)}
+          onSingle={(area, path) => setSelected({ area, path })}
+        />
+        {overlay}
+      </>
+    )
+  }
+
   const total = changeCount(status)
   // 合并 / 变基 / cherry-pick / revert 没结束：更改和历史两页都显示（历史里的 cherry-pick 冲突后在这里中止或继续）
   const operationBanner = status.operation && (
@@ -791,6 +823,16 @@ function GitBody({ target, demo, active }: { target: WorkspaceRef; demo: boolean
               { value: 'history', label: tr('git.tab.history') },
             ]}
           />
+          {view === 'changes' && total > 0 && (
+            <IconButton
+              icon={Rows3}
+              data-git-stacked-open=""
+              label={tr('git.stacked.open')}
+              size={28}
+              iconSize={15}
+              onClick={() => setStacked(true)}
+            />
+          )}
           {view === 'changes' && total > 0 && <GitTreeTools tree={tree} />}
         </div>
         {/* 筛选栏不随列表滚动：面板底色可能是透明的（毛玻璃、壁纸），吸顶会和下面的行叠在一起 */}
