@@ -327,7 +327,8 @@ export function ChannelDetails({
     el.animate?.([{ backgroundColor: 'var(--accent-soft)' }, { backgroundColor: 'transparent' }], { duration: 900 })
   }, [section.n, section.section])
 
-  const ownDirOf = (m: AgentMember): string | null => engineProjects.find(p => p.id === m.config?.projectId)?.path ?? null
+  const ownDirOf = (m: AgentMember): string | null =>
+    engineProjects.find(p => p.id === m.config?.projectId)?.path ?? null
   // 跟着频道的成员在主目录干活（主目录只读时还在自己的目录），和主进程 workDirOf 一样判断
   const follows = (m: AgentMember): boolean => !!m.config && followsChannel(m.config)
   const dirOf = (m: AgentMember): string | null => {

@@ -74,9 +74,7 @@ describe('频道工具怎么找', () => {
       from: '你',
       text: '第 2 步加上边界检查',
       template: 'std',
-      steps: [
-        { title: '核对链路', role: 'research', goal: '交付链路说明', member: 'GPT', deps: [], kind: 'work' },
-      ],
+      steps: [{ title: '核对链路', role: 'research', goal: '交付链路说明', member: 'GPT', deps: [], kind: 'work' }],
       brief: null,
     })
     expect(refined).toContain('现在的模板：std')

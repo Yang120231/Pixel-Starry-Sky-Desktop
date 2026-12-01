@@ -1347,225 +1347,225 @@ function StepSummary({
         }}
         onKeyDown={e => e.key === 'Escape' && onClose()}
       >
-      <aside
-        role="dialog"
-        aria-modal="true"
-        aria-label={tr('channels.canvas.summary')}
-        // 从窗口标题栏（48px）下面开始：关闭按钮不和窗口的最小化、关闭挨在一起
-        className="pop-in no-drag absolute top-[56px] right-3 bottom-3 flex w-[480px] max-w-[calc(100vw-24px)] flex-col rounded-xl border border-line-card bg-popover text-fg shadow-popover"
-      >
-        <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line-subtle pr-2 pl-4">
-          <span className="shrink-0 font-mono text-label text-fg-muted">{index + 1}</span>
-          <h3 className="min-w-0 flex-1 truncate text-ui font-semibold">{step.title}</h3>
-          <IconButton
-            icon={X}
-            label={tr('channels.canvas.close')}
-            size={28}
-            iconSize={15}
-            onClick={onClose}
-            autoFocus
-          />
-        </header>
-        <div className="selectable min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-4">
-          <div className="rounded-xl border border-line-subtle bg-app px-3 py-2.5">
-            <div className="flex items-center gap-2 text-list">
-              <StatusIcon status={node.status} />
-              <b className="font-semibold">
-                {node.status === 'reviewing' ? tr('channels.canvas.reviewing') : status.text}
-              </b>
-              <span className="text-fg-faint">{tr('channels.canvas.stageOf', { n: stage + 1, total: stages })}</span>
-              <span className="flex-1" />
-              {progress && (
-                <span className="text-meta text-fg-muted tabular-nums">
-                  {tr('channels.task.progress', { done: progress.done, total: progress.total })}
-                </span>
-              )}
-            </div>
-            {/* 不确定进度：进行中一段光来回流动，审核中呼吸，完成整条绿 */}
-            <div className="relative mt-2 h-[3px] overflow-hidden rounded-full bg-selected">
-              <span
-                aria-hidden
-                className={cn(
-                  'absolute inset-0',
-                  node.status === 'running'
-                    ? 'flow-sweep'
-                    : node.status === 'reviewing' || node.status === 'gated' || node.status === 'asking'
-                      ? 'animate-pulse bg-warn'
-                      : node.status === 'failed'
-                        ? 'bg-danger'
-                        : node.status === 'delivered'
-                          ? 'bg-success'
-                          : '',
-                )}
-              />
-            </div>
-            {view && <ActivityLines view={view} className="mt-2" />}
-            {entries.length > 0 && (
-              <div className="mt-2.5 flex flex-wrap gap-1.5">
-                {entries.map(({ s, role, go }) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={go}
-                    className="press inline-flex h-7 items-center gap-1.5 rounded-md border border-line-strong bg-surface pr-1.5 pl-1.5 text-meta text-fg shadow-sm hover:border-fg-faint"
-                  >
-                    <MemberAvatar member={members.get(s.memberId)} size={16} />
-                    {role} · {members.get(s.memberId)?.name ?? '?'}
-                    <ChevronRight size={13} strokeWidth={1.75} className="text-fg-faint" />
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <Section title={tr('channels.canvas.task')}>
-            <p className="text-list leading-relaxed text-fg-body">{step.title}</p>
-          </Section>
-
-          <Section title={tr('channels.canvas.result')}>
-            {result ? (
-              <div className="flex flex-col gap-2">
-                <p className="text-list leading-relaxed text-fg-body">{result.summary}</p>
-                {!!result.open?.length && (
-                  <div>
-                    <div className="mb-1 text-meta text-warn">{tr('channels.canvas.open.items')}</div>
-                    <ul className="flex list-disc flex-col gap-0.5 pl-5 text-meta text-fg-secondary">
-                      {result.open.map((o, i) => (
-                        <li key={i}>{o}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                {!!result.files.length && (
-                  <details className="text-meta text-fg-muted">
-                    <summary className="cursor-pointer select-none">
-                      {tr('channels.canvas.files', { n: result.files.length })}
-                    </summary>
-                    <ul className="mt-1 flex flex-col gap-0.5 pl-1 font-mono text-fg-secondary">
-                      {result.files.map(f => (
-                        <li key={f} className="truncate" title={f}>
-                          {f}
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
+        <aside
+          role="dialog"
+          aria-modal="true"
+          aria-label={tr('channels.canvas.summary')}
+          // 从窗口标题栏（48px）下面开始：关闭按钮不和窗口的最小化、关闭挨在一起
+          className="pop-in no-drag absolute top-[56px] right-3 bottom-3 flex w-[480px] max-w-[calc(100vw-24px)] flex-col rounded-xl border border-line-card bg-popover text-fg shadow-popover"
+        >
+          <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line-subtle pr-2 pl-4">
+            <span className="shrink-0 font-mono text-label text-fg-muted">{index + 1}</span>
+            <h3 className="min-w-0 flex-1 truncate text-ui font-semibold">{step.title}</h3>
+            <IconButton
+              icon={X}
+              label={tr('channels.canvas.close')}
+              size={28}
+              iconSize={15}
+              onClick={onClose}
+              autoFocus
+            />
+          </header>
+          <div className="selectable min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-4">
+            <div className="rounded-xl border border-line-subtle bg-app px-3 py-2.5">
+              <div className="flex items-center gap-2 text-list">
+                <StatusIcon status={node.status} />
+                <b className="font-semibold">
+                  {node.status === 'reviewing' ? tr('channels.canvas.reviewing') : status.text}
+                </b>
+                <span className="text-fg-faint">{tr('channels.canvas.stageOf', { n: stage + 1, total: stages })}</span>
+                <span className="flex-1" />
+                {progress && (
+                  <span className="text-meta text-fg-muted tabular-nums">
+                    {tr('channels.task.progress', { done: progress.done, total: progress.total })}
+                  </span>
                 )}
               </div>
-            ) : (
-              <p className="text-meta text-fg-faint">{tr('channels.canvas.notYet')}</p>
-            )}
-          </Section>
-
-          {verdicts.some(v => v.res.issues?.length) && (
-            <Section title={tr('channels.canvas.issues')}>
-              {verdicts.map(({ r, res }) =>
-                res.issues?.length ? (
-                  <div key={r.id} className="mb-2 last:mb-0">
-                    <div className="mb-1 text-meta text-fg-muted">{members.get(r.memberId)?.name ?? '?'}</div>
-                    <ul className="flex list-disc flex-col gap-0.5 pl-5 text-meta text-fg-secondary">
-                      {res.issues.map((x, i) => (
-                        <li key={i}>{x}</li>
-                      ))}
-                    </ul>
-                  </div>
-                ) : null,
-              )}
-            </Section>
-          )}
-
-          <Section title={tr('channels.canvas.people')}>
-            <div className="flex flex-col gap-2.5">
-              {people.map(({ s, role }) => (
-                <Person
-                  key={s.id}
-                  member={members.get(s.memberId)}
-                  role={role}
-                  model={s.settings?.model}
-                  onEnter={enter(s)}
+              {/* 不确定进度：进行中一段光来回流动，审核中呼吸，完成整条绿 */}
+              <div className="relative mt-2 h-[3px] overflow-hidden rounded-full bg-selected">
+                <span
+                  aria-hidden
+                  className={cn(
+                    'absolute inset-0',
+                    node.status === 'running'
+                      ? 'flow-sweep'
+                      : node.status === 'reviewing' || node.status === 'gated' || node.status === 'asking'
+                        ? 'animate-pulse bg-warn'
+                        : node.status === 'failed'
+                          ? 'bg-danger'
+                          : node.status === 'delivered'
+                            ? 'bg-success'
+                            : '',
+                  )}
                 />
-              ))}
-              {!reviews.length && (
-                <div className="flex items-center gap-2.5 text-meta text-fg-faint">
-                  <span className="size-6 shrink-0 rounded-md border-[1.5px] border-dashed border-line-strong" />
-                  {tr('channels.canvas.noReviewHint')}
+              </div>
+              {view && <ActivityLines view={view} className="mt-2" />}
+              {entries.length > 0 && (
+                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                  {entries.map(({ s, role, go }) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={go}
+                      className="press inline-flex h-7 items-center gap-1.5 rounded-md border border-line-strong bg-surface pr-1.5 pl-1.5 text-meta text-fg shadow-sm hover:border-fg-faint"
+                    >
+                      <MemberAvatar member={members.get(s.memberId)} size={16} />
+                      {role} · {members.get(s.memberId)?.name ?? '?'}
+                      <ChevronRight size={13} strokeWidth={1.75} className="text-fg-faint" />
+                    </button>
+                  ))}
                 </div>
               )}
             </div>
-          </Section>
 
-          <Section title={tr('channels.canvas.deps')}>
-            <div className="grid grid-cols-[max-content_minmax(0,1fr)] items-start gap-x-2 gap-y-2.5 text-meta">
-              {(['up', 'down'] as const).map(dir => {
-                const list = dir === 'up' ? up : down
-                return (
-                  <div key={dir} className="contents">
-                    <span className="whitespace-nowrap pt-1 text-fg-faint">{tr(`channels.canvas.${dir}`)}</span>
-                    {list.length ? (
-                      <ul className="flex min-w-0 flex-col gap-1.5">
-                        {list.map(n => (
-                          <li
-                            key={n.step.id}
-                            title={n.step.title}
-                            className="flex min-w-0 items-start gap-2 rounded-md border border-line-subtle bg-app px-2 py-1.5 text-fg-secondary"
-                          >
-                            <span className="shrink-0 font-mono text-label text-fg-muted">
-                              {(stepIndex.get(n.step.id) ?? 0) + 1}
-                            </span>
-                            <span className="line-clamp-2 min-w-0 break-words">{n.step.title}</span>
+            <Section title={tr('channels.canvas.task')}>
+              <p className="text-list leading-relaxed text-fg-body">{step.title}</p>
+            </Section>
+
+            <Section title={tr('channels.canvas.result')}>
+              {result ? (
+                <div className="flex flex-col gap-2">
+                  <p className="text-list leading-relaxed text-fg-body">{result.summary}</p>
+                  {!!result.open?.length && (
+                    <div>
+                      <div className="mb-1 text-meta text-warn">{tr('channels.canvas.open.items')}</div>
+                      <ul className="flex list-disc flex-col gap-0.5 pl-5 text-meta text-fg-secondary">
+                        {result.open.map((o, i) => (
+                          <li key={i}>{o}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {!!result.files.length && (
+                    <details className="text-meta text-fg-muted">
+                      <summary className="cursor-pointer select-none">
+                        {tr('channels.canvas.files', { n: result.files.length })}
+                      </summary>
+                      <ul className="mt-1 flex flex-col gap-0.5 pl-1 font-mono text-fg-secondary">
+                        {result.files.map(f => (
+                          <li key={f} className="truncate" title={f}>
+                            {f}
                           </li>
                         ))}
                       </ul>
-                    ) : (
-                      <span className="pt-1 text-fg-faint">
-                        {tr(dir === 'up' ? 'channels.canvas.fromRequest' : 'channels.canvas.toDelivery')}
-                      </span>
-                    )}
-                  </div>
-                )
-              })}
-            </div>
-          </Section>
-
-          {(stats || usage) && (
-            <Section title={tr('channels.canvas.usage')}>
-              <p className="text-meta text-fg-secondary" title={usage?.title || undefined}>
-                {[stats, usage?.text].filter(Boolean).join(' · ')}
-              </p>
+                    </details>
+                  )}
+                </div>
+              ) : (
+                <p className="text-meta text-fg-faint">{tr('channels.canvas.notYet')}</p>
+              )}
             </Section>
-          )}
 
-          {(step.taskId || canShowChanges) && (
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              {step.taskId && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    jump(step.taskId)
-                    onClose()
-                  }}
-                  className="press inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-meta text-accent-fg hover:bg-hover"
-                >
-                  <Inbox size={13} strokeWidth={1.75} />
-                  {tr('channels.canvas.jump')}
-                  <ChevronRight size={13} strokeWidth={1.75} />
-                </button>
-              )}
-              {canShowChanges && (
-                <button
-                  type="button"
-                  onClick={() => setShowChanges(true)}
-                  className="press inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-meta text-accent-fg hover:bg-hover"
-                >
-                  <FileText size={13} strokeWidth={1.75} />
-                  {tr('channels.land.changes')}
-                  <ChevronRight size={13} strokeWidth={1.75} />
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-      </aside>
-    </div>
+            {verdicts.some(v => v.res.issues?.length) && (
+              <Section title={tr('channels.canvas.issues')}>
+                {verdicts.map(({ r, res }) =>
+                  res.issues?.length ? (
+                    <div key={r.id} className="mb-2 last:mb-0">
+                      <div className="mb-1 text-meta text-fg-muted">{members.get(r.memberId)?.name ?? '?'}</div>
+                      <ul className="flex list-disc flex-col gap-0.5 pl-5 text-meta text-fg-secondary">
+                        {res.issues.map((x, i) => (
+                          <li key={i}>{x}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null,
+                )}
+              </Section>
+            )}
+
+            <Section title={tr('channels.canvas.people')}>
+              <div className="flex flex-col gap-2.5">
+                {people.map(({ s, role }) => (
+                  <Person
+                    key={s.id}
+                    member={members.get(s.memberId)}
+                    role={role}
+                    model={s.settings?.model}
+                    onEnter={enter(s)}
+                  />
+                ))}
+                {!reviews.length && (
+                  <div className="flex items-center gap-2.5 text-meta text-fg-faint">
+                    <span className="size-6 shrink-0 rounded-md border-[1.5px] border-dashed border-line-strong" />
+                    {tr('channels.canvas.noReviewHint')}
+                  </div>
+                )}
+              </div>
+            </Section>
+
+            <Section title={tr('channels.canvas.deps')}>
+              <div className="grid grid-cols-[max-content_minmax(0,1fr)] items-start gap-x-2 gap-y-2.5 text-meta">
+                {(['up', 'down'] as const).map(dir => {
+                  const list = dir === 'up' ? up : down
+                  return (
+                    <div key={dir} className="contents">
+                      <span className="whitespace-nowrap pt-1 text-fg-faint">{tr(`channels.canvas.${dir}`)}</span>
+                      {list.length ? (
+                        <ul className="flex min-w-0 flex-col gap-1.5">
+                          {list.map(n => (
+                            <li
+                              key={n.step.id}
+                              title={n.step.title}
+                              className="flex min-w-0 items-start gap-2 rounded-md border border-line-subtle bg-app px-2 py-1.5 text-fg-secondary"
+                            >
+                              <span className="shrink-0 font-mono text-label text-fg-muted">
+                                {(stepIndex.get(n.step.id) ?? 0) + 1}
+                              </span>
+                              <span className="line-clamp-2 min-w-0 break-words">{n.step.title}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <span className="pt-1 text-fg-faint">
+                          {tr(dir === 'up' ? 'channels.canvas.fromRequest' : 'channels.canvas.toDelivery')}
+                        </span>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            </Section>
+
+            {(stats || usage) && (
+              <Section title={tr('channels.canvas.usage')}>
+                <p className="text-meta text-fg-secondary" title={usage?.title || undefined}>
+                  {[stats, usage?.text].filter(Boolean).join(' · ')}
+                </p>
+              </Section>
+            )}
+
+            {(step.taskId || canShowChanges) && (
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                {step.taskId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      jump(step.taskId)
+                      onClose()
+                    }}
+                    className="press inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-meta text-accent-fg hover:bg-hover"
+                  >
+                    <Inbox size={13} strokeWidth={1.75} />
+                    {tr('channels.canvas.jump')}
+                    <ChevronRight size={13} strokeWidth={1.75} />
+                  </button>
+                )}
+                {canShowChanges && (
+                  <button
+                    type="button"
+                    onClick={() => setShowChanges(true)}
+                    className="press inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-meta text-accent-fg hover:bg-hover"
+                  >
+                    <FileText size={13} strokeWidth={1.75} />
+                    {tr('channels.land.changes')}
+                    <ChevronRight size={13} strokeWidth={1.75} />
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </aside>
+      </div>
       {showChanges && canShowChanges && task?.copy && task.sessionId && (
         <TaskChanges sessionId={task.sessionId} base={task.copy.baseCommit} onClose={() => setShowChanges(false)} />
       )}
